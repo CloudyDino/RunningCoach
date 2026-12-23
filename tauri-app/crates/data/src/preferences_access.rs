@@ -2,26 +2,24 @@
 //!
 //! Kotlin's `PreferencesAccess` and `ScopedPreferencesAccess` interfaces, the `loadScoped` /
 //! `updateScoped` extension functions that dispatch on them, the `PreferenceResources` object and
-//! the `PreferencesAccessException` class. Two deviations, both recorded in `docs/DECISIONS.md`:
+//! the `PreferencesAccessException` class. Deviations, recorded in `docs/DECISIONS.md`:
 //!
 //! - Kotlin's `suspend fun`s that may throw map to `Result`s whose error is
 //!   [`PreferencesAccessException`]; Rust's async has no exceptions.
 //! - Kotlin's `ScopedPreferencesAccess` marker and the extension functions' runtime `is` dispatch
-//!   collapse into the default [`PreferencesAccess::load_scoped`] /
-//!   [`PreferencesAccess::update_scoped`] methods: a scoped implementation overrides them and reads
-//!   or writes only the named partitions, and any other implementation falls back to
-//!   [`load`](PreferencesAccess::load) / [`update`](PreferencesAccess::update), exactly as the
-//!   extension functions did. Rust has no runtime `is` dispatch for trait objects, and a
-//!   sub-trait re-declaring the scoped methods would make every call ambiguous.
+//!   collapse into the [`PreferencesAccess::load_scoped`] / [`PreferencesAccess::update_scoped`]
+//!   methods. Since slice 11 K4 (C13) those methods are **required** and take a typed
+//!   [`ResourceSet`]: the unscoped fallback default is gone, so a scoped call always reaches a
+//!   scoped implementation and can never silently become a whole-state read or write.
 //!
 //! The Kotlin file has no dedicated tests of its own; its behaviour is exercised by app-layer tests
 //! (`SharedDetailsBaselineTest`, deferred) that use these as fakes. The tests below pin the seam's
 //! shape — the same one those fakes use — so the deferred batch can rely on it.
 
-use std::collections::BTreeSet;
 use std::future::Future;
 
 use crate::preference_records::AppPreferences;
+use crate::reservation::{Resource, ResourceSet};
 
 /// Asynchronous access to one account's preferences; updates must not overwrite a concurrent change.
 pub trait PreferencesAccess {
@@ -38,47 +36,46 @@ pub trait PreferencesAccess {
     ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
 
     /// Kotlin's `PreferencesAccess.loadScoped` extension: reads only the named safety partitions
-    /// and remote resources; callers must not use other partitions. A scoped implementation
-    /// overrides this; any other falls back to [`load`](Self::load), as the extension function's
-    /// `is` dispatch did.
+    /// and remote resources; callers must not use other partitions. Required since K4 — there is no
+    /// unscoped fallback, so every implementation reads the typed [`ResourceSet`] it is given.
     fn load_scoped<'a>(
         &'a self,
-        _resources: &'a BTreeSet<String>,
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-        self.load()
-    }
+        resources: &'a ResourceSet,
+    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
 
     /// Kotlin's `PreferencesAccess.updateScoped` extension: updates only the named partitions,
-    /// after checking their overlapping reservations. A scoped implementation overrides this; any
-    /// other falls back to [`update`](Self::update).
+    /// after checking their overlapping reservations. Required since K4 — there is no unscoped
+    /// fallback, so every implementation writes the typed [`ResourceSet`] it is given.
     fn update_scoped<'a>(
         &'a self,
-        _resources: &'a BTreeSet<String>,
+        resources: &'a ResourceSet,
         transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-        self.update(transform)
-    }
+    ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a;
 }
 
-/// The resource names [`PreferencesAccess::load_scoped`] / [`PreferencesAccess::update_scoped`]
-/// name (Kotlin's `PreferenceResources` object).
+/// The resources [`PreferencesAccess::load_scoped`] / [`PreferencesAccess::update_scoped`] name
+/// (Kotlin's `PreferenceResources` object), now typed [`Resource`]s rather than name strings.
 pub struct PreferenceResources;
 
 impl PreferenceResources {
     /// The named athlete's safety partitions and remote resources.
-    pub fn athlete(id: &str) -> String {
+    pub fn athlete(id: &str) -> Resource {
         require_not_blank(id);
-        format!("preferences:athlete:{id}")
+        Resource::AthletePrefs {
+            athlete: id.to_string(),
+        }
     }
 
     /// The named plan's safety partitions and remote resources.
-    pub fn plan(id: &str) -> String {
+    pub fn plan(id: &str) -> Resource {
         require_not_blank(id);
-        format!("preferences:plan:{id}")
+        Resource::PlanPrefs {
+            plan: id.to_string(),
+        }
     }
 
     /// The app's display preferences.
-    pub const DISPLAY: &'static str = "preferences:display";
+    pub const DISPLAY: Resource = Resource::DisplayPrefs;
 }
 
 /// Kotlin's `require(id.isNotBlank())`: a blank id is a programmer error, so it panics where
@@ -150,42 +147,8 @@ mod tests {
         }
     }
 
-    /// An in-memory [`PreferencesAccess`], as the store is on desktop and the fakes are in the
-    /// deferred app-layer tests.
-    struct InMemoryAccess {
-        stored: std::sync::Mutex<AppPreferences>,
-    }
-
-    impl PreferencesAccess for InMemoryAccess {
-        fn load<'a>(
-            &'a self,
-        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-            std::future::ready(
-                self.stored
-                    .lock()
-                    .map(|stored| stored.clone())
-                    .map_err(|_| PreferencesAccessException::without_cause("locked", false)),
-            )
-        }
-
-        fn update<'a>(
-            &'a self,
-            transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
-        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
-            std::future::ready(
-                self.stored
-                    .lock()
-                    .map(|mut stored| {
-                        let updated = transform(stored.clone());
-                        *stored = updated.clone();
-                        updated
-                    })
-                    .map_err(|_| PreferencesAccessException::without_cause("locked", false)),
-            )
-        }
-    }
-
-    /// A scoped implementation: reads and writes only the named partitions, and refuses the rest.
+    /// A scoped-only implementation: reads and writes only the named typed partitions, and refuses
+    /// the unscoped calls outright — there is no fallback to them.
     struct ScopedAccess;
 
     impl PreferencesAccess for ScopedAccess {
@@ -210,7 +173,18 @@ mod tests {
 
         fn load_scoped<'a>(
             &'a self,
-            resources: &'a BTreeSet<String>,
+            resources: &'a ResourceSet,
+        ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
+            std::future::ready(Ok(AppPreferences {
+                owner_athlete_id: Some(resources.len().to_string()),
+                ..Default::default()
+            }))
+        }
+
+        fn update_scoped<'a>(
+            &'a self,
+            resources: &'a ResourceSet,
+            _transform: &'a (dyn Fn(AppPreferences) -> AppPreferences + 'a),
         ) -> impl Future<Output = Result<AppPreferences, PreferencesAccessException>> + 'a {
             std::future::ready(Ok(AppPreferences {
                 owner_athlete_id: Some(resources.len().to_string()),
@@ -219,15 +193,22 @@ mod tests {
         }
     }
 
-    /// The resource names are the scoped partitions the Kotlin object builds.
+    /// The resources are the typed scoped partitions the Kotlin object names.
     #[test]
     fn resource_names_are_the_scoped_partitions() {
         assert_eq!(
             PreferenceResources::athlete("i900002"),
-            "preferences:athlete:i900002"
+            Resource::AthletePrefs {
+                athlete: "i900002".to_string()
+            }
         );
-        assert_eq!(PreferenceResources::plan("720"), "preferences:plan:720");
-        assert_eq!(PreferenceResources::DISPLAY, "preferences:display");
+        assert_eq!(
+            PreferenceResources::plan("720"),
+            Resource::PlanPrefs {
+                plan: "720".to_string()
+            }
+        );
+        assert_eq!(PreferenceResources::DISPLAY, Resource::DisplayPrefs);
     }
 
     /// Kotlin's `require(id.isNotBlank())`: a blank id is a programmer error.
@@ -259,40 +240,33 @@ mod tests {
         assert!(std::error::Error::source(&plain).is_none());
     }
 
-    /// The seam: a non-scoped implementation's `load_scoped` / `update_scoped` fall back to
-    /// `load` / `update`, and a scoped implementation's overrides are used — exactly the
-    /// extension functions' `is` dispatch.
+    /// The seam is scoped-only: `load_scoped` / `update_scoped` are required and typed, and a
+    /// scoped-only implementation has **no unscoped fallback** — the unscoped calls refuse rather
+    /// than being silently reached by a scoped call, which is the guarantee K4 (C13) adds.
     #[test]
-    fn the_seam_falls_back_when_not_scoped_and_scopes_when_overridden() {
-        let stored = AppPreferences {
-            owner_athlete_id: Some("owner".into()),
-            ..Default::default()
-        };
-        let access = InMemoryAccess {
-            stored: std::sync::Mutex::new(stored.clone()),
-        };
-        let resources: BTreeSet<String> = BTreeSet::from([PreferenceResources::plan("42")]);
-        assert_eq!(stored, block_on(access.load()).expect("the store reads"));
-        let updated = block_on(access.update(&|prefs| AppPreferences {
-            owner_athlete_id: Some("changed".into()),
-            ..prefs
-        }))
-        .expect("the store writes");
-        assert_eq!(Some("changed".to_string()), updated.owner_athlete_id);
-        // Not scoped: the scoped calls fall back to the plain ones.
-        assert_eq!(
-            updated,
-            block_on(access.load_scoped(&resources)).expect("the fallback reads")
-        );
-
-        // Scoped: the overrides are used, and the plain calls refuse.
+    fn the_seam_is_scoped_only_with_no_unscoped_fallback() {
         let scoped = ScopedAccess;
+        let resources = ResourceSet::new([
+            PreferenceResources::athlete("i900002"),
+            PreferenceResources::plan("42"),
+        ]);
+        // The scoped calls reach the typed set, which the fake echoes by size.
         assert_eq!(
-            Some("1".to_string()),
+            Some("2".to_string()),
             block_on(scoped.load_scoped(&resources))
                 .expect("the scoped read")
                 .owner_athlete_id
         );
+        assert_eq!(
+            Some("2".to_string()),
+            block_on(scoped.update_scoped(&resources, &|prefs| AppPreferences {
+                owner_athlete_id: Some("changed".into()),
+                ..prefs
+            }))
+            .expect("the scoped update")
+            .owner_athlete_id
+        );
+        // The unscoped calls refuse: a scoped call can never fall back to them.
         assert!(block_on(scoped.load()).is_err());
         assert!(
             block_on(scoped.update(&|prefs| prefs)).is_err(),

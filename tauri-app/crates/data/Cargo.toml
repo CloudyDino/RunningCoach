@@ -17,6 +17,10 @@ native-transport = ["dep:reqwest", "dep:tokio"]
 serde = { workspace = true }
 # Kotlin's `Map`/`Set` are insertion-ordered; the stored records keep that order on encode.
 indexmap = { workspace = true }
+# Slice 11 K4: the typed reservation's availability span carries `chrono::NaiveDate` days (Kotlin's
+# `LocalDate`), and its serde representation is the persisted form. `serde` is added to the
+# workspace chrono so `NaiveDate` round-trips as a canonical `YYYY-MM-DD` string.
+chrono = { workspace = true, features = ["serde"] }
 # `preserve_order` keeps `serde_json::Value` maps in insertion order, as kotlinx's `JsonObject`
 # (a LinkedHashMap) does; the default BTreeMap would reorder folder documents on read-modify-write.
 serde_json = { version = "1", features = ["preserve_order"] }

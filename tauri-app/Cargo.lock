@@ -370,6 +370,7 @@ checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "num-traits",
+ "serde",
  "windows-link 0.2.1",
 ]
 
@@ -2616,6 +2617,7 @@ dependencies = [
 name = "runningcoach-data"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "getrandom 0.3.4",
  "indexmap",
  "reqwest",
@@ -2651,6 +2653,8 @@ dependencies = [
 name = "runningcoach-wasm-core"
 version = "0.1.0"
 dependencies = [
+ "runningcoach-app",
+ "runningcoach-data",
  "runningcoach-domain",
  "serde",
  "serde-wasm-bindgen",

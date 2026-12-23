@@ -1,30 +1,28 @@
-//! Durable write targets: a reservation string per object a write covers, and the overlap of two.
+//! Durable write targets: typed [`Resource`]s — the data types slice 11 K4 put in
+//! `runningcoach-data` — and the overlap of any two.
 //!
-//! Mirrors Kotlin's `WriteReservations.kt` (`object WriteReservations`). The constructors' `require`s
-//! stay `assert!`s, as in [`crate::replace_token`]: they guard values the app builds itself. Every
-//! read-path throw — a blank reservation, corrupt JSON, a wrong part count, a non-numeric or
-//! non-canonical id, a bad or unordered date — is a [`ReservationError`] instead, never a panic and
-//! never a quiet "no conflict": Kotlin's `conflicts` throws there, which fails closed (the browser
-//! stores validate each reservation with `conflicts(it, it)`), so a caller treats an error as a
-//! conflict ([`conflicts_or_fail_closed`]). Like the Kotlin, a value with no `:` or an unknown kind
-//! is not a reservation this build reads and conflicts only with itself and `*`.
+//! Mirrors Kotlin's `WriteReservations.kt` (`object WriteReservations`). Kotlin encoded each
+//! reservation as a `kind:JSON-parts` string and re-parsed it on every read; K4 (C13) replaces that
+//! with the typed [`Resource`] enum, and this module keeps the **one** conflict implementation over
+//! it, with the matrix unchanged (Kotlin's `WHOLE_FOLDER`, span overlap, fail closed). The
+//! constructors' `require`s stay `assert!`s, as in [`crate::replace_token`]: they guard values the
+//! app builds itself.
+//!
+//! The persisted form is the serde representation of [`Resource`]. A stored reservation that cannot
+//! be read — an unknown variant, malformed JSON, or the old Kotlin string format — is a
+//! [`ReservationError`], and the fail-closed reading ([`conflicts_or_fail_closed`]) treats it as
+//! conflicting with everything, so a corrupt stored write blocks overlapping work rather than
+//! letting it through.
 
 use chrono::NaiveDate;
-
-const EVENT: &str = "availability-event";
-const LINKED_EVENT: &str = "linked-event";
-const INTENT: &str = "availability-intent";
-const FOLDER: &str = "library-folder";
-const WORKOUT: &str = "library-workout";
-const PLAN: &str = "plan";
-const THRESHOLD: &str = "sport-settings";
-const SPAN: &str = "availability-target";
-/// Kotlin's `private val WHOLE_FOLDER = setOf(FOLDER, PLAN)`.
-const WHOLE_FOLDER: [&str; 2] = [FOLDER, PLAN];
+use runningcoach_data::reservation::Resource;
 
 /// The reservation for one athlete's calendar event `event_id`.
-pub fn calendar_event(athlete_id: &str, event_id: i64) -> String {
-    encode(EVENT, &[athlete_id.to_string(), positive(event_id)])
+pub fn calendar_event(athlete_id: &str, event_id: i64) -> Resource {
+    Resource::Event {
+        athlete: part(athlete_id),
+        event: positive(event_id),
+    }
 }
 
 /// The reservation for one athlete's calendar event `event_id`, which carries the plan link
@@ -35,70 +33,77 @@ pub fn linked_calendar_event(
     owner_id: &str,
     folder_id: i64,
     workout_id: i64,
-) -> String {
-    encode(
-        LINKED_EVENT,
-        &[
-            athlete_id.to_string(),
-            positive(event_id),
-            owner_id.to_string(),
-            positive(folder_id),
-            positive(workout_id),
-        ],
-    )
+) -> Resource {
+    Resource::LinkedEvent {
+        athlete: part(athlete_id),
+        event: positive(event_id),
+        owner: part(owner_id),
+        folder: positive(folder_id),
+        workout: positive(workout_id),
+    }
 }
 
 /// The reservation for one athlete's write of intent `intent_id`.
-pub fn event_intent(athlete_id: &str, intent_id: &str) -> String {
-    encode(INTENT, &[athlete_id.to_string(), intent_id.to_string()])
+pub fn event_intent(athlete_id: &str, intent_id: &str) -> Resource {
+    Resource::EventIntent {
+        athlete: part(athlete_id),
+        intent: part(intent_id),
+    }
 }
 
 /// The reservation for the library folder `folder_id` under `owner_id`.
-pub fn library_folder(owner_id: &str, folder_id: i64) -> String {
-    encode(FOLDER, &[owner_id.to_string(), positive(folder_id)])
+pub fn library_folder(owner_id: &str, folder_id: i64) -> Resource {
+    Resource::Folder {
+        owner: part(owner_id),
+        folder: positive(folder_id),
+    }
 }
 
 /// The reservation for the library workout `workout_id` in folder `folder_id` under `owner_id`.
-pub fn library_workout(owner_id: &str, folder_id: i64, workout_id: i64) -> String {
-    encode(
-        WORKOUT,
-        &[
-            owner_id.to_string(),
-            positive(folder_id),
-            positive(workout_id),
-        ],
-    )
+pub fn library_workout(owner_id: &str, folder_id: i64, workout_id: i64) -> Resource {
+    Resource::Workout {
+        owner: part(owner_id),
+        folder: positive(folder_id),
+        workout: positive(workout_id),
+    }
 }
 
 /// A whole-plan operation covers the folder, all its workouts and linked events.
-pub fn plan(owner_id: &str, folder_id: i64) -> String {
-    encode(PLAN, &[owner_id.to_string(), positive(folder_id)])
+pub fn plan(owner_id: &str, folder_id: i64) -> Resource {
+    Resource::Plan {
+        owner: part(owner_id),
+        folder: positive(folder_id),
+    }
 }
 
 /// The reservation for the athlete's Run sport-settings record `settings_id`.
-pub fn threshold(athlete_id: &str, settings_id: i64) -> String {
-    encode(THRESHOLD, &[athlete_id.to_string(), positive(settings_id)])
+pub fn threshold(athlete_id: &str, settings_id: i64) -> Resource {
+    Resource::Threshold {
+        athlete: part(athlete_id),
+        settings: positive(settings_id),
+    }
 }
 
 /// The reservation for the athlete's availability span `first`..=`last`.
-pub fn availability_span(athlete_id: &str, first: NaiveDate, last: NaiveDate) -> String {
+pub fn availability_span(athlete_id: &str, first: NaiveDate, last: NaiveDate) -> Resource {
     assert!(
         first <= last,
         "an availability span starts on or before it ends"
     );
-    encode(
-        SPAN,
-        &[athlete_id.to_string(), first.to_string(), last.to_string()],
-    )
+    Resource::AvailabilitySpan {
+        athlete: part(athlete_id),
+        first,
+        last,
+    }
 }
 
-/// A stored reservation this build cannot read safely, where Kotlin's `conflicts` throws.
+/// A stored reservation this build cannot read safely, where Kotlin's `parse` threw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReservationError {
     /// The reservation as stored.
     pub reservation: String,
     /// What is wrong with it.
-    pub reason: &'static str,
+    pub reason: String,
 }
 
 impl std::fmt::Display for ReservationError {
@@ -113,186 +118,124 @@ impl std::fmt::Display for ReservationError {
 
 impl std::error::Error for ReservationError {}
 
-/// Symmetric overlap of any two reservations, availability and threshold ones included; an error,
-/// as Kotlin throws, when either is blank or a malformed reservation of a known kind.
-pub fn conflicts(first: &str, second: &str) -> Result<bool, ReservationError> {
-    let a = parse(first)?;
-    let b = parse(second)?;
-    if first == "*" || second == "*" || first == second {
-        return Ok(true);
+/// Symmetric overlap of any two reservations, availability and threshold ones included. Total: a
+/// typed [`Resource`] is always well formed, so this never errors — the fail-closed reading of a
+/// *stored* reservation is [`conflicts_or_fail_closed`].
+pub fn conflicts(first: &Resource, second: &Resource) -> bool {
+    if matches!(first, Resource::Exclusive)
+        || matches!(second, Resource::Exclusive)
+        || first == second
+    {
+        return true;
     }
-    let (Some(a), Some(b)) = (a, b) else {
-        return Ok(false);
-    };
-    if let (Some(a_event), Some(b_event)) = (a.event(), b.event()) {
+    if let (Some(a_event), Some(b_event)) = (event_key(first), event_key(second)) {
         if a_event == b_event {
-            return Ok(true);
+            return true;
         }
     }
-    if let (Some((a_first, a_last)), Some((b_first, b_last))) = (a.span, b.span) {
-        if a.parts[0] == b.parts[0] {
-            return Ok(a_first <= b_last && b_first <= a_last);
+    if let (
+        Resource::AvailabilitySpan {
+            athlete: a_athlete,
+            first: a_first,
+            last: a_last,
+        },
+        Resource::AvailabilitySpan {
+            athlete: b_athlete,
+            first: b_first,
+            last: b_last,
+        },
+    ) = (first, second)
+    {
+        if a_athlete == b_athlete {
+            return a_first <= b_last && b_first <= a_last;
         }
     }
-    let (Some(a_folder), Some(b_folder)) = (a.folder(), b.folder()) else {
-        return Ok(false);
+    let (Some(a_folder), Some(b_folder)) = (folder_key(first), folder_key(second)) else {
+        return false;
     };
     if a_folder != b_folder {
-        return Ok(false);
+        return false;
     }
-    if WHOLE_FOLDER.iter().any(|kind| a.kind == *kind)
-        || WHOLE_FOLDER.iter().any(|kind| b.kind == *kind)
+    if matches!(first, Resource::Folder { .. } | Resource::Plan { .. })
+        || matches!(second, Resource::Folder { .. } | Resource::Plan { .. })
     {
-        return Ok(true);
+        return true;
     }
-    Ok(a.workout().is_some() && a.workout() == b.workout())
+    workout_key(first).is_some() && workout_key(first) == workout_key(second)
 }
 
 /// [`conflicts`], failing closed: a reservation that cannot be read conflicts with everything, so a
 /// corrupt stored write blocks overlapping work rather than letting it through.
 pub fn conflicts_or_fail_closed(first: &str, second: &str) -> bool {
-    conflicts(first, second).unwrap_or(true)
+    match (decode(first), decode(second)) {
+        (Ok(a), Ok(b)) => conflicts(&a, &b),
+        _ => true,
+    }
 }
 
-/// Kotlin's `conflicts(it, it)` validation of a stored reservation.
+/// Kotlin's `conflicts(it, it)` validation of a stored reservation: its persisted form decodes.
 pub fn validate(reservation: &str) -> Result<(), ReservationError> {
-    conflicts(reservation, reservation).map(|_| ())
+    decode(reservation).map(|_| ())
 }
 
-/// One parsed reservation: its kind and its parts, exactly as the Kotlin private `Resource`, with
-/// an availability span's validated dates.
-struct Resource {
-    kind: String,
-    parts: Vec<String>,
-    span: Option<(NaiveDate, NaiveDate)>,
+/// The persisted form of a reservation: the serde representation of [`Resource`].
+pub fn encode(reservation: &Resource) -> String {
+    serde_json::to_string(reservation).expect("a resource always serialises")
 }
 
-impl Resource {
-    /// The `(athlete, event)` pair for an event-shaped reservation, else None.
-    fn event(&self) -> Option<(&str, &str)> {
-        if self.kind == EVENT || self.kind == LINKED_EVENT {
-            Some((self.parts[0].as_str(), self.parts[1].as_str()))
-        } else {
-            None
-        }
-    }
+/// The persisted form read back. An unknown variant, malformed JSON or the old Kotlin string format
+/// is a [`ReservationError`], never a quiet "no conflict".
+pub fn decode(text: &str) -> Result<Resource, ReservationError> {
+    serde_json::from_str(text).map_err(|source| ReservationError {
+        reservation: text.to_string(),
+        reason: source.to_string(),
+    })
+}
 
-    /// The `(owner, folder)` pair this reservation is scoped to, else None.
-    fn folder(&self) -> Option<(&str, &str)> {
-        match self.kind.as_str() {
-            FOLDER | PLAN | WORKOUT => Some((self.parts[0].as_str(), self.parts[1].as_str())),
-            LINKED_EVENT => Some((self.parts[2].as_str(), self.parts[3].as_str())),
-            _ => None,
+/// The `(athlete, event)` pair for an event-shaped resource, else `None` (Kotlin's `Resource.event`).
+fn event_key(resource: &Resource) -> Option<(&str, i64)> {
+    match resource {
+        Resource::Event { athlete, event } | Resource::LinkedEvent { athlete, event, .. } => {
+            Some((athlete, *event))
         }
-    }
-
-    /// The workout this reservation names, else None.
-    fn workout(&self) -> Option<&str> {
-        match self.kind.as_str() {
-            WORKOUT => Some(self.parts[2].as_str()),
-            LINKED_EVENT => Some(self.parts[4].as_str()),
-            _ => None,
-        }
+        _ => None,
     }
 }
 
-/// `value` as a [`Resource`]; None when it is not one this build reads (no separator or an unknown
-/// kind), and an error where the Kotlin throws: a blank value, or a known kind with corrupt JSON,
-/// the wrong parts, a non-canonical id or a bad date.
-fn parse(value: &str) -> Result<Option<Resource>, ReservationError> {
-    let fail = |reason| ReservationError {
-        reservation: value.to_string(),
-        reason,
-    };
-    if value.trim().is_empty() {
-        return Err(fail("a reservation is blank"));
+/// The `(owner, folder)` pair this resource is scoped to, else `None` (Kotlin's `Resource.folder`).
+fn folder_key(resource: &Resource) -> Option<(&str, i64)> {
+    match resource {
+        Resource::Folder { owner, folder }
+        | Resource::Plan { owner, folder }
+        | Resource::Workout { owner, folder, .. } => Some((owner, *folder)),
+        Resource::LinkedEvent { owner, folder, .. } => Some((owner, *folder)),
+        _ => None,
     }
-    let Some(separator) = value.find(':') else {
-        return Ok(None);
-    };
-    let kind = &value[..separator];
-    let count = match kind {
-        EVENT | INTENT | FOLDER | PLAN | THRESHOLD => 2,
-        SPAN | WORKOUT => 3,
-        LINKED_EVENT => 5,
-        _ => return Ok(None),
-    };
-    let raw = &value[separator + 1..];
-    let parts: Vec<String> =
-        serde_json::from_str(raw).map_err(|_| fail("its parts are not a JSON list of strings"))?;
-    if !(parts.len() == count
-        && parts.iter().all(|part| !part.trim().is_empty())
-        && encode(kind, &parts) == value)
-    {
-        return Err(fail(
-            "it does not read back to the value it was parsed from",
-        ));
-    }
-    let id =
-        |part: &str| positive_id(part).ok_or_else(|| fail("an id is not positive and canonical"));
-    let mut span = None;
-    match kind {
-        EVENT | THRESHOLD | FOLDER | PLAN => {
-            id(&parts[1])?;
-        }
-        WORKOUT => {
-            id(&parts[1])?;
-            id(&parts[2])?;
-        }
-        LINKED_EVENT => {
-            id(&parts[1])?;
-            id(&parts[3])?;
-            id(&parts[4])?;
-        }
-        SPAN => {
-            let date = |part: &str| {
-                NaiveDate::parse_from_str(part, "%Y-%m-%d")
-                    .ok()
-                    .filter(|d| d.to_string() == part)
-                    .ok_or_else(|| fail("a span date is not a canonical date"))
-            };
-            let first = date(&parts[1])?;
-            let last = date(&parts[2])?;
-            if first > last {
-                return Err(fail("a span ends before it starts"));
-            }
-            span = Some((first, last));
-        }
-        // Kotlin's `when` has no INTENT branch and no `else`: an availability-intent
-        // reservation's parts are not numeric ids, so it is returned unvalidated.
-        _ => {}
-    }
-    Ok(Some(Resource {
-        kind: kind.to_string(),
-        parts,
-        span,
-    }))
 }
 
-/// `kind:` plus `parts` as a JSON list of strings, as the Kotlin `encode` writes it.
-fn encode(kind: &str, parts: &[String]) -> String {
+/// The workout this resource names, else `None` (Kotlin's `Resource.workout`).
+fn workout_key(resource: &Resource) -> Option<i64> {
+    match resource {
+        Resource::Workout { workout, .. } => Some(*workout),
+        Resource::LinkedEvent { workout, .. } => Some(*workout),
+        _ => None,
+    }
+}
+
+/// `id` as a reservation id; a non-positive id is a construction bug, so it asserts.
+fn positive(id: i64) -> i64 {
+    assert!(id > 0, "a reservation id is positive");
+    id
+}
+
+/// `value` as a reservation part; a blank part is a construction bug, so it asserts (Kotlin's
+/// `encode` required every part to be not blank).
+fn part(value: &str) -> String {
     assert!(
-        parts.iter().all(|part| !part.trim().is_empty()),
+        !value.trim().is_empty(),
         "every reservation part is not blank"
     );
-    format!(
-        "{kind}:{}",
-        serde_json::to_string(parts).expect("a list of strings always serialises")
-    )
-}
-
-/// `id` as a reservation part; a non-positive id is a construction bug, so it asserts.
-fn positive(id: i64) -> String {
-    assert!(id > 0, "a reservation id is positive");
-    id.to_string()
-}
-
-/// `requirePositive`: a positive id written canonically, else None (Kotlin throws).
-fn positive_id(value: &str) -> Option<i64> {
-    value
-        .parse::<i64>()
-        .ok()
-        .filter(|id| *id > 0 && id.to_string() == value)
+    value.to_string()
 }
 
 #[cfg(test)]
@@ -314,13 +257,13 @@ mod tests {
         let other_folder = library_folder("owner", 8);
         let other_owner = library_folder("other", 7);
 
-        let assert_overlap = |first: &str, second: &str| {
-            assert!(conflicts(first, second).unwrap(), "{first} vs {second}");
-            assert!(conflicts(second, first).unwrap(), "{second} vs {first}");
+        let assert_overlap = |first: &Resource, second: &Resource| {
+            assert!(conflicts(first, second), "{first:?} vs {second:?}");
+            assert!(conflicts(second, first), "{second:?} vs {first:?}");
         };
-        let assert_separate = |first: &str, second: &str| {
-            assert!(!conflicts(first, second).unwrap(), "{first} vs {second}");
-            assert!(!conflicts(second, first).unwrap(), "{second} vs {first}");
+        let assert_separate = |first: &Resource, second: &Resource| {
+            assert!(!conflicts(first, second), "{first:?} vs {second:?}");
+            assert!(!conflicts(second, first), "{second:?} vs {first:?}");
         };
 
         for (first, second) in [
@@ -351,13 +294,13 @@ mod tests {
         let first = NaiveDate::from_ymd_opt(2027, 1, 1).expect("a valid date");
         let last = NaiveDate::from_ymd_opt(2027, 1, 3).expect("a valid date");
         let span = availability_span("runner", first, last);
-        let assert_overlap = |first: &str, second: &str| {
-            assert!(conflicts(first, second).unwrap(), "{first} vs {second}");
-            assert!(conflicts(second, first).unwrap(), "{second} vs {first}");
+        let assert_overlap = |first: &Resource, second: &Resource| {
+            assert!(conflicts(first, second), "{first:?} vs {second:?}");
+            assert!(conflicts(second, first), "{second:?} vs {first:?}");
         };
-        let assert_separate = |first: &str, second: &str| {
-            assert!(!conflicts(first, second).unwrap(), "{first} vs {second}");
-            assert!(!conflicts(second, first).unwrap(), "{second} vs {first}");
+        let assert_separate = |first: &Resource, second: &Resource| {
+            assert!(!conflicts(first, second), "{first:?} vs {second:?}");
+            assert!(!conflicts(second, first), "{second:?} vs {first:?}");
         };
         assert_overlap(
             &span,
@@ -386,47 +329,85 @@ mod tests {
         assert_overlap(&threshold_reservation, &threshold("runner", 12));
         assert_separate(&threshold_reservation, &threshold("runner", 13));
         assert_separate(&threshold_reservation, &threshold("other", 12));
-        assert_overlap("*", &threshold_reservation);
-        assert_separate("preferences:plan:7", "preferences:plan:8");
+        assert_overlap(&Resource::Exclusive, &threshold_reservation);
+        assert_separate(
+            &Resource::PlanPrefs {
+                plan: "7".to_string(),
+            },
+            &Resource::PlanPrefs {
+                plan: "8".to_string(),
+            },
+        );
     }
 
-    /// Kotlin's `parse` throws on a malformed reservation of a known kind, so `conflicts(it, it)`
-    /// rejects it and a store refuses the write. The port returns an error, and the fail-closed
-    /// reading treats it as overlapping everything, never as "no conflict" or a panic.
+    // K4's new test: typed reservations across local and remote kinds. A local preference partition
+    // conflicts only by exact identity and never with a remote object, which has no shared
+    // event/folder/workout key with it.
     #[test]
-    fn a_malformed_stored_reservation_is_an_error_and_fails_closed() {
+    fn local_partitions_overlap_only_by_exact_identity() {
+        let athlete = Resource::AthletePrefs {
+            athlete: "i900002".to_string(),
+        };
+        let other_athlete = Resource::AthletePrefs {
+            athlete: "other".to_string(),
+        };
+        let plan_partition = Resource::PlanPrefs {
+            plan: "7".to_string(),
+        };
+        let other_plan_partition = Resource::PlanPrefs {
+            plan: "8".to_string(),
+        };
+        let display = Resource::DisplayPrefs;
+        let folder = library_folder("owner", 7);
+
+        let assert_overlap = |first: &Resource, second: &Resource| {
+            assert!(conflicts(first, second), "{first:?} vs {second:?}");
+            assert!(conflicts(second, first), "{second:?} vs {first:?}");
+        };
+        let assert_separate = |first: &Resource, second: &Resource| {
+            assert!(!conflicts(first, second), "{first:?} vs {second:?}");
+            assert!(!conflicts(second, first), "{second:?} vs {first:?}");
+        };
+
+        // The same local partition: identity conflict.
+        assert_overlap(
+            &athlete,
+            &Resource::AthletePrefs {
+                athlete: "i900002".to_string(),
+            },
+        );
+        assert_overlap(&display, &Resource::DisplayPrefs);
+        // A different local partition: separate.
+        assert_separate(&athlete, &other_athlete);
+        assert_separate(&plan_partition, &other_plan_partition);
+        // Local vs remote: separate (no shared event/folder/workout key).
+        assert_separate(&athlete, &folder);
+        assert_separate(&plan_partition, &folder);
+        assert_separate(&display, &folder);
+    }
+
+    /// An unknown persisted variant is corrupt: it fails to decode, and the fail-closed reading
+    /// treats it as conflicting with everything, never as "no conflict" or a panic — where Kotlin's
+    /// `parse` threw on a malformed reservation of a known kind.
+    #[test]
+    fn an_unknown_persisted_variant_fails_closed() {
         let workout = library_workout("owner", 7, 42);
+        let encoded = encode(&workout);
+        // A well-formed reservation round-trips through its persisted form.
+        assert_eq!(workout, decode(&encoded).expect("decodes"));
+        assert_eq!(Ok(()), validate(&encoded));
+        // An unknown variant, malformed JSON or the old Kotlin string format are all corrupt.
         for corrupt in [
+            r#"{"FutureReservation":{"athlete":"x"}}"#,
+            r#"["availability-event","x"]"#,
+            r#""availability-event:["x","1"]""#,
             "library-workout:not json",
-            r#"library-workout:["owner","7"]"#,
-            r#"library-workout:["owner","7","x"]"#,
-            r#"library-workout:["owner","7","0"]"#,
-            r#"library-workout:["owner","07","42"]"#,
-            r#"library-workout:["owner","7","42"] "#,
-            r#"linked-event:["runner","99","owner","7","-4"]"#,
-            r#"availability-target:["runner","2027-01-05","2027-01-03"]"#,
-            r#"availability-target:["runner","2027-1-3","2027-01-05"]"#,
-            r#"availability-target:["runner","2027-02-30","2027-03-01"]"#,
-            r#"plan:["owner"," "]"#,
             "",
-            "   ",
         ] {
+            assert!(decode(corrupt).is_err(), "{corrupt:?} decodes");
             assert!(validate(corrupt).is_err(), "{corrupt:?} validates");
-            assert!(
-                conflicts(corrupt, &workout).is_err(),
-                "{corrupt:?} vs workout"
-            );
-            assert!(
-                conflicts(&workout, corrupt).is_err(),
-                "workout vs {corrupt:?}"
-            );
-            assert!(conflicts_or_fail_closed(corrupt, &workout));
-            assert!(conflicts_or_fail_closed(&workout, corrupt));
+            assert!(conflicts_or_fail_closed(corrupt, &encoded));
+            assert!(conflicts_or_fail_closed(&encoded, corrupt));
         }
-        // Not a reservation this build reads, as in Kotlin: no conflict, but no error either.
-        assert_eq!(Ok(()), validate("preferences:plan:7"));
-        assert_eq!(Ok(()), validate("*"));
-        assert_eq!(Ok(false), conflicts("future-kind:[]", &workout));
-        assert_eq!(Ok(()), validate(&workout));
     }
 }

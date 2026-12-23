@@ -9,6 +9,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 runningcoach-domain = { path = "../domain" }
+# Slice 11 K4: the typed write reservations (`Resource`) and the one conflict implementation
+# (`write_reservations::conflicts`) are exported to Wasm for the IDB transaction (slice 00 F6b).
+runningcoach-app = { path = "../app" }
+runningcoach-data = { path = "../data" }
 serde = { workspace = true }
 serde-wasm-bindgen = { workspace = true }
 wasm-bindgen = { workspace = true }

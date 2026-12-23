@@ -29,5 +29,7 @@ pub mod oauth_protocol;
 pub mod preference_platform;
 pub mod preference_records;
 pub mod preferences_access;
+// Slice 11 K4: the typed write reservations (Kotlin's `WriteReservations` + `PreferenceResources`).
+pub mod reservation;
 pub mod stored_state;
 pub mod transport_platform;

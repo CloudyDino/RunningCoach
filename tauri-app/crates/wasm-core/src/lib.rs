@@ -52,6 +52,29 @@ pub fn evaluate_race(distance_m: f64, time_sec: f64) -> Result<JsValue, JsValue>
     .map_err(|e| error(&format!("Could not encode the race evaluation: {e}")))
 }
 
+/// The one conflict oracle over typed write reservations (slice 11 K4), exported for the IDB
+/// transaction (slice 00 F6b): `true` when the two write targets overlap. Each argument is a
+/// [`Resource`](runningcoach_data::reservation::Resource) in its serde (persisted) form. An
+/// argument that cannot be decoded — an unknown variant, say — is an `Err`, and the caller must
+/// treat that as a conflict (fail closed), never as "no conflict".
+#[wasm_bindgen]
+pub fn reservations_conflict(first: JsValue, second: JsValue) -> Result<bool, JsValue> {
+    use runningcoach_data::reservation::Resource;
+    let first: Resource = serde_wasm_bindgen::from_value(first).map_err(|cause| {
+        error(&format!(
+            "Could not read the first write reservation: {cause}"
+        ))
+    })?;
+    let second: Resource = serde_wasm_bindgen::from_value(second).map_err(|cause| {
+        error(&format!(
+            "Could not read the second write reservation: {cause}"
+        ))
+    })?;
+    Ok(runningcoach_app::write_reservations::conflicts(
+        &first, &second,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,5 +105,42 @@ mod wasm_tests {
         assert!(evaluate_race(0.0, 3_300.0).is_err());
         assert!(evaluate_race(10_000.0, 0.0).is_err());
         assert!(evaluate_race(1.0, 1.0).is_err());
+    }
+
+    #[wasm_bindgen_test]
+    fn wasm_export_conflicts_typed_reservations() {
+        use runningcoach_data::reservation::Resource;
+        let folder = |id| {
+            serde_wasm_bindgen::to_value(&Resource::Folder {
+                owner: "owner".to_string(),
+                folder: id,
+            })
+            .expect("encode the folder")
+        };
+        let workout = serde_wasm_bindgen::to_value(&Resource::Workout {
+            owner: "owner".to_string(),
+            folder: 7,
+            workout: 42,
+        })
+        .expect("encode the workout");
+        // The same folder scope: the workout overlaps the folder, in both directions.
+        assert!(reservations_conflict(folder(7), workout.clone()).expect("the check"));
+        assert!(reservations_conflict(workout, folder(7)).expect("the check"));
+        // A different folder scope: separate.
+        assert!(!reservations_conflict(folder(7), folder(8)).expect("the check"));
+    }
+
+    #[wasm_bindgen_test]
+    fn wasm_export_fails_closed_on_an_unreadable_reservation() {
+        use runningcoach_data::reservation::Resource;
+        let folder = serde_wasm_bindgen::to_value(&Resource::Folder {
+            owner: "owner".to_string(),
+            folder: 7,
+        })
+        .expect("encode the folder");
+        // An argument that is not a readable reservation is an Err, which the caller fails closed on.
+        let unreadable = JsValue::from(42);
+        assert!(reservations_conflict(unreadable.clone(), folder.clone()).is_err());
+        assert!(reservations_conflict(folder, unreadable).is_err());
     }
 }
