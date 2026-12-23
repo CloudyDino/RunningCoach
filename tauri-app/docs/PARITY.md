@@ -75,3 +75,12 @@ pass. The plan test also asserts the corpus still covers every goal type, held w
 weekdays, the spike guard, the edited flag and both rejection kinds. The domain crate is built at
 `opt-level = 2` in dev, so `plan_parity` takes under a minute in a debug `cargo test`. The test intentionally fails any non-exact difference rather than weakening the
 oracle or adding a tolerance.
+
+## 2026-12-23 — K2 storage cleanup
+
+K2 changes only the new app's stored-preference representation. Local Away fixtures that reached
+domain tests now supply equivalent `CalendarSpan`s directly and preserve the same behavioural
+outputs; no parity row or behavioural golden is changed or regenerated. The shared stored-state v1
+golden is intentionally updated to remove the deleted local Away/injury fields. Persisted dates use
+typed `NaiveDate` values with the same canonical JSON spelling, while external DTO dates remain
+strings. There is no Kotlin storage-byte compatibility contract.
