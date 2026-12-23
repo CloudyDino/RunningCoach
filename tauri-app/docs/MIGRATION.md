@@ -511,3 +511,14 @@ The Tauri command surface grows as each domain piece lands.
 3. Record any deviation in `DECISIONS.md`.
 4. Add the Tauri command(s) that expose it, and note them here.
 5. Add or extend the shared Wasm export when the web app needs the operation.
+
+### Slice 11 K2 — C9/C10/C11 (2026-12-23)
+
+K2 removes the new app's never-written local Away and injury preference paths, treats the four
+ceiling `*_configured` fields as required wire data, and stores preference dates as typed
+`NaiveDate` values. Calendar events remain the upstream source for persisted Away/injury spans;
+domain and calendar injury logic is retained, while C15/old-tag work remains owned by slice 05.
+There is intentionally no storage compatibility with the Kotlin app. The behavioural parity
+corpora and goldens are unchanged; only the new-app stored-state v1 golden drops the removed local
+fields. No C10 anchor/guard compatibility is broadened, and no K3, K5, or post-cutover work is
+included.

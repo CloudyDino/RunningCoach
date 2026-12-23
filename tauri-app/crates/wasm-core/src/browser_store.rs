@@ -414,7 +414,7 @@ impl BrowserOwnerStore {
         let _lease = self.acquire_locks(&locks).await?;
         let mut previous = self.load_scoped_value(scope).await?;
         loop {
-            let next = transform(previous.clone()).with_away_period_ids();
+            let next = transform(previous.clone());
             if next.owner_athlete_id.as_deref() != Some(&self.owner_id) {
                 return Err(BrowserStoreError::invalid(
                     "a scoped preference update cannot change the owner",

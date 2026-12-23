@@ -2,13 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
 use runningcoach_data::dtos::{AthleteDto, SportSettingsDto};
-use runningcoach_data::preference_records::{InjuryReportRecord, ManualRaceRecord};
+use runningcoach_data::preference_records::ManualRaceRecord;
 use runningcoach_domain::availability::DayAvailability;
 use runningcoach_domain::availability_rules;
 use runningcoach_domain::constants::METERS_PER_MILE;
-use runningcoach_domain::injury_report::InjuryReport;
 use runningcoach_domain::manual_race_result::ManualRaceResult;
 use runningcoach_domain::plan_generator::{self, DayNum};
 
@@ -114,37 +112,17 @@ pub(crate) fn threshold_hr_floor(record: &SportSettingsDto) -> Option<f64> {
 
 /// A race result the user entered, as stored in the preferences.
 pub(crate) fn manual_race(record: &ManualRaceRecord) -> Result<ManualRaceResult, MappingError> {
-    let date = record
-        .date
-        .parse::<NaiveDate>()
-        .map_err(|_| MappingError::InvalidDate(record.date.clone()))?;
     Ok(ManualRaceResult {
-        date,
+        date: record.date,
         distance_m: record.distance_meters,
         time_sec: record.time_seconds,
     })
 }
 
-/// An injury report as stored in the preferences; it is active while `resolved_on` is unset.
-pub(crate) fn injury_report(record: &InjuryReportRecord) -> Result<InjuryReport, MappingError> {
-    let start_date = record
-        .start_date
-        .parse::<NaiveDate>()
-        .map_err(|_| MappingError::InvalidDate(record.start_date.clone()))?;
-    let resolved_on = record
-        .resolved_on
-        .as_deref()
-        .map(|text| {
-            text.parse::<NaiveDate>()
-                .map_err(|_| MappingError::InvalidDate(text.to_string()))
-        })
-        .transpose()?;
-    Ok(InjuryReport::new(start_date, &record.note, resolved_on))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
     use runningcoach_data::dtos::AthleteTrainingAvailabilityDto;
     use runningcoach_domain::availability::Availability;
     use std::cell::RefCell;
@@ -241,23 +219,9 @@ mod tests {
 
     /// Mirrors `AthleteMappingTest.kt`.
     #[test]
-    fn stored_injury_and_manual_race_dates_survive_mapping() {
-        let injury_record = InjuryReportRecord {
-            start_date: "2026-03-01".to_string(),
-            note: "rest".to_string(),
-            resolved_on: Some("2026-03-04".to_string()),
-        };
-        let injury = injury_report(&injury_record).unwrap();
-        assert_eq!(
-            injury.start_date,
-            NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()
-        );
-        assert_eq!(
-            injury.resolved_on,
-            Some(NaiveDate::from_ymd_opt(2026, 3, 4).unwrap())
-        );
+    fn stored_manual_race_dates_survive_mapping() {
         let race_record = ManualRaceRecord {
-            date: "2024-02-29".to_string(),
+            date: NaiveDate::from_ymd_opt(2024, 2, 29).unwrap(),
             distance_meters: 5000.0,
             time_seconds: 1200.0,
         };

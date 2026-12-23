@@ -41,7 +41,6 @@ pub mod written_object;
 
 mod activity_mapping;
 mod athlete_mapping;
-mod away_period_mapping;
 mod calendar_mapping;
 mod deviation_mapping;
 mod generated_plan_record_mapping;

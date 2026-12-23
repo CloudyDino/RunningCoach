@@ -13,8 +13,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::preference_platform::is_valid_stored_date;
-use crate::preference_records::{deletion_state, AcceptedDeviationRecord, AppPreferences};
+use crate::preference_records::{deletion_state, AppPreferences};
 
 /// The storage schema version this build reads and writes.
 pub const CURRENT_SCHEMA: u32 = 1;
@@ -135,9 +134,9 @@ impl StoredState<AppPreferences> {
         }
     }
 
-    /// Every semantic check a loaded state must satisfy, ported one-for-one from the browser
-    /// codec's validation: the owner matches, every identity is present, every stored date reads as
-    /// one, every date range is ordered, and every deletion holds a known state. A violation is
+    /// Every semantic check a loaded state must satisfy: the owner matches, every identity is
+    /// present, every date range is ordered, and every deletion holds a known state. Persisted date
+    /// syntax is already checked by `NaiveDate` serde during [`load`](Self::load). A violation is
     /// [`StoreError::Corrupt`]. (Non-finite floats cannot reach here — JSON holds none, and the
     /// encoder refuses them — so they are an encode-side guarantee, not a check.)
     pub fn validate(&self, owner_id: &str) -> Result<(), StoreError> {
@@ -147,46 +146,10 @@ impl StoredState<AppPreferences> {
                 && preferences.owner_athlete_id.as_deref() == Some(owner_id),
             "stored preferences owner does not match",
         )?;
-        for (athlete_id, settings) in &preferences.athletes {
+        for athlete_id in preferences.athletes.keys() {
             check(
                 !athlete_id.trim().is_empty(),
                 "stored athlete identity is invalid",
-            )?;
-            let ids: Vec<Option<&str>> = settings
-                .away_periods
-                .iter()
-                .map(|period| period.id.as_deref())
-                .collect();
-            let distinct: std::collections::HashSet<&Option<&str>> = ids.iter().collect();
-            check(
-                ids.iter()
-                    .all(|id| id.is_some_and(|id| !id.trim().is_empty()))
-                    && distinct.len() == ids.len(),
-                "stored away-period identifiers are invalid",
-            )?;
-            check(
-                settings
-                    .away_periods
-                    .iter()
-                    .all(|period| valid_range(&period.first, &period.last)),
-                "stored away-period dates are invalid",
-            )?;
-            check(
-                settings
-                    .manual_race_results
-                    .iter()
-                    .all(|race| is_valid_stored_date(&race.date)),
-                "stored race-result date is invalid",
-            )?;
-            check(
-                settings.injury_reports.iter().all(|report| {
-                    is_valid_stored_date(&report.start_date)
-                        && report
-                            .resolved_on
-                            .as_deref()
-                            .is_none_or(is_valid_stored_date)
-                }),
-                "stored injury-report date is invalid",
             )?;
         }
         for (key, plan) in &preferences.plans {
@@ -203,39 +166,10 @@ impl StoredState<AppPreferences> {
                 "moved event has no athlete",
             )?;
             check(
-                plan.moved_workouts
-                    .values()
-                    .all(|date| is_valid_stored_date(date)),
-                "moved workout has an invalid date",
-            )?;
-            check(
-                plan.accepted_deviations.iter().all(valid_deviation),
-                "accepted deviation is invalid",
-            )?;
-            check(
-                [&plan.race_date, &plan.requested_start_date, &plan.built_on]
-                    .into_iter()
-                    .flatten()
-                    .all(|date| is_valid_stored_date(date)),
-                "stored plan date is invalid",
-            )?;
-            check(
-                plan.browser_history_started_on
-                    .as_deref()
-                    .is_none_or(is_valid_stored_date),
-                "stored history start date is invalid",
-            )?;
-            check(
                 plan.stretches
                     .iter()
                     .all(|stretch| valid_range(&stretch.first, &stretch.last)),
                 "stored plan stretch is invalid",
-            )?;
-            check(
-                plan.run_caps
-                    .as_ref()
-                    .is_none_or(|caps| caps.keys().all(|date| is_valid_stored_date(date))),
-                "stored plan run-cap date is invalid",
             )?;
             check(
                 plan.realigned_layoff
@@ -247,7 +181,7 @@ impl StoredState<AppPreferences> {
                 plan.goal_before_layoff.as_ref().is_none_or(|goal| {
                     valid_range(
                         &goal.layoff_start,
-                        goal.layoff_last.as_deref().unwrap_or(&goal.layoff_start),
+                        goal.layoff_last.as_ref().unwrap_or(&goal.layoff_start),
                     )
                 }),
                 "stored goal layoff dates are invalid",
@@ -255,9 +189,7 @@ impl StoredState<AppPreferences> {
             check(
                 plan.deleted_workouts.values().all(|deleted| {
                     !deleted.athlete_id.trim().is_empty()
-                        && is_valid_stored_date(&deleted.date)
                         && deletion_state::ALL.contains(&deleted.state.as_str())
-                        && deleted.accepted.iter().all(valid_deviation)
                 }),
                 "deleted workout is invalid",
             )?;
@@ -274,27 +206,6 @@ fn check(condition: bool, message: &'static str) -> Result<(), StoreError> {
     }
 }
 
-fn valid_deviation(deviation: &AcceptedDeviationRecord) -> bool {
-    is_valid_stored_date(&deviation.date)
-        && deviation
-            .week_monday
-            .as_deref()
-            .is_none_or(is_valid_stored_date)
-        && deviation
-            .targets
-            .values()
-            .all(|date| is_valid_stored_date(date))
-}
-
-fn valid_range(first: &str, last: &str) -> bool {
-    is_valid_stored_date(first) && is_valid_stored_date(last) && date_key(first) <= date_key(last)
-}
-
-/// A stored date's (year, month, day), for ordering dates whose year may be signed or longer
-/// than four digits, as `LocalDate` compares them.
-fn date_key(date: &str) -> Option<(i64, u32, u32)> {
-    let (year, rest) = date.split_at(date.len().checked_sub(6)?);
-    let month = rest.get(1..3)?.parse().ok()?;
-    let day = rest.get(4..6)?.parse().ok()?;
-    Some((year.trim_start_matches('+').parse().ok()?, month, day))
+fn valid_range(first: &chrono::NaiveDate, last: &chrono::NaiveDate) -> bool {
+    first <= last
 }

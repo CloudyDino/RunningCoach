@@ -6,9 +6,9 @@
 //! since 4 Jan; a test may give them a layoff.
 //!
 //! The Kotlin reads the plan's record through the app layer's `DtoMapping`, which this crate cannot
-//! use: [`realign_input_of`] and [`away_spans`] are local copies of `PlanRecord.realignInput` and
-//! `DtoMapping.awaySpans` (the crate `app`'s `plan_record_analysis::realign_input` and
-//! `away_period_mapping::away_spans`), a record's `runDays` are its plan's
+//! use: [`realign_input_of`] is a local copy of `PlanRecord.realignInput` (the crate `app`'s
+//! `plan_record_analysis::realign_input`), calendar spans are supplied directly, a record's
+//! `runDays` are its plan's
 //! `plan_generator::schedule(spec).run_days`, and `DtoMapping.planIntent(planRecord(plan))` is the
 //! plan's own `intent`, which the record round-trips unchanged for the Base plans it is read from.
 
@@ -22,7 +22,6 @@ use crate::analysis_input::AnalysisInput;
 use crate::analytics;
 use crate::anchor::anchor_vdot;
 use crate::availability::Availability;
-use crate::availability_rules;
 use crate::calendar_math::monday_on_or_before;
 use crate::calendar_span::CalendarSpan;
 use crate::constants::{METERS_PER_MILE, TEN_K_M};
@@ -204,43 +203,16 @@ fn history(layoff: Option<DateStretch>) -> Vec<RunActivity> {
         .collect()
 }
 
-/// An away period as the Kotlin `AwayPeriodRecord` holds it.
-#[derive(Clone)]
-struct Period {
-    first: NaiveDate,
-    last: NaiveDate,
-    availability: &'static str,
-    max_minutes: Option<i32>,
-}
-
-fn period(first: NaiveDate, last: NaiveDate) -> Period {
-    Period {
+fn away_span(first: NaiveDate, last: NaiveDate) -> CalendarSpan {
+    CalendarSpan::new(
+        -1,
+        SpanKind::Away,
         first,
         last,
-        availability: "UNAVAILABLE",
-        max_minutes: None,
-    }
-}
-
-/// `DtoMapping.awaySpans`; the span ids, there the stable ids' name-based hashes, are any distinct
-/// negative ids here.
-fn away_spans(periods: &[Period]) -> Vec<CalendarSpan> {
-    periods
-        .iter()
-        .enumerate()
-        .map(|(index, p)| CalendarSpan {
-            cap_sec: p.max_minutes.map(|minutes| minutes * 60),
-            ..CalendarSpan::new(
-                -1 - index as i64,
-                SpanKind::Away,
-                p.first,
-                p.last,
-                "",
-                None,
-                availability_rules::parse(Some(p.availability)),
-            )
-        })
-        .collect()
+        "",
+        None,
+        Availability::Unavailable,
+    )
 }
 
 /// `DtoMapping.planRecord(plan, ...).realignInput`: what the generated plan's record says it was
@@ -271,7 +243,7 @@ fn realign_input_of(plan: &GeneratedPlan) -> Option<RealignInput> {
 fn input(
     plan: &GeneratedPlan,
     history: Vec<RunActivity>,
-    periods: &[Period],
+    spans: &[CalendarSpan],
     intent: Option<PlanIntent>,
     basis: Option<ProgressionBasis>,
     goal: Option<i32>,
@@ -305,7 +277,7 @@ fn input(
         completed_workouts: vec![],
         rejected_fingerprints: BTreeSet::new(),
         fully_labelled: true,
-        calendar_spans: away_spans(periods),
+        calendar_spans: spans.to_vec(),
         athlete_basis: basis.unwrap_or_else(|| spec.basis.clone()),
         plan_basis: Some(spec.basis.clone()),
         goal_time_sec: goal,
@@ -531,7 +503,7 @@ fn ac_135_228_after_the_accepted_10_16_mar_away_period_the_runs_to_23_mar_are_ea
     let input = input(
         &plan,
         history(None),
-        &[period(away.first, away.last)],
+        &[away_span(away.first, away.last)],
         None,
         Some(ProgressionBasis {
             current_volume: Some(30.0 * METERS_PER_MILE),
@@ -1543,7 +1515,7 @@ fn ac_229_shift_later_removes_what_lands_on_an_accepted_away_period_and_eases_it
     let input = input(
         &plan,
         history(Some(layoff)),
-        &[period(away.first, away.last)],
+        &[away_span(away.first, away.last)],
         None,
         None,
         None,
@@ -1588,7 +1560,10 @@ fn ac_229_shift_later_removes_what_lands_on_an_accepted_away_period_and_eases_it
 fn ac_230_a_race_day_inside_an_away_period_keeps_the_race_with_the_note() {
     let plan = race_plan();
     let race = plan.spec.race_date().expect("a race date");
-    let periods = [period(race - Duration::days(2), race + Duration::days(1))];
+    let periods = [away_span(
+        race - Duration::days(2),
+        race + Duration::days(1),
+    )];
     let input = input(&plan, history(None), &periods, None, None, None, today());
 
     let proposal = propose(&input);
@@ -1853,7 +1828,7 @@ fn inputs_built_apart_from_the_same_values_give_the_same_proposal() {
             input(
                 &plan_of(plan_type),
                 history(Some(layoff(10))),
-                &[period(tomorrow(), tomorrow() + Duration::days(2))],
+                &[away_span(tomorrow(), tomorrow() + Duration::days(2))],
                 None,
                 None,
                 None,
@@ -2045,7 +2020,7 @@ fn ac_148_a_goal_moved_for_the_layoff_and_an_added_away_stretch_is_stored_for_bo
     let input = input(
         &race_plan(),
         history(Some(layoff)),
-        &[period(trip.first, trip.last)],
+        &[away_span(trip.first, trip.last)],
         None,
         None,
         Some(GOAL_50_00),
@@ -2098,7 +2073,7 @@ fn shift_later_records_an_away_period_already_under_way_at_its_full_extent_so_no
     let input = input(
         &plan,
         history(Some(layoff)),
-        &[period(holiday.first, holiday.last)],
+        &[away_span(holiday.first, holiday.last)],
         None,
         None,
         None,
@@ -2192,12 +2167,18 @@ fn ac_229_shift_later_eases_what_lands_on_a_limited_day_moves_a_long_run_off_an_
         .expect("a session");
     let limited_day = session.date + shift;
     let periods = [
-        period(away.first, away.last),
-        Period {
-            first: limited_day,
-            last: limited_day,
-            availability: "LIMITED",
-            max_minutes: Some(30),
+        away_span(away.first, away.last),
+        CalendarSpan {
+            cap_sec: Some(30 * 60),
+            ..CalendarSpan::new(
+                -2,
+                SpanKind::Away,
+                limited_day,
+                limited_day,
+                "",
+                None,
+                Availability::Limited,
+            )
         },
     ];
     let input = input(

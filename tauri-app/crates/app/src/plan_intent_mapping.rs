@@ -65,16 +65,13 @@ pub(crate) fn with_intent(
             .iter()
             .map(|(&day, &cap)| (weekday_name(day).to_string(), cap))
             .collect(),
-        run_caps: intent.run_caps.as_ref().map(|caps| {
-            caps.iter()
-                .map(|(&date, &cap)| (date.format("%Y-%m-%d").to_string(), cap))
-                .collect()
-        }),
+        run_caps: intent
+            .run_caps
+            .as_ref()
+            .map(|caps| caps.iter().map(|(&date, &cap)| (date, cap)).collect()),
         levels: intent.levels.as_ref().map(week_levels_record),
         realigned_layoff: intent.realigned_layoff.as_ref().map(date_range_record),
-        built_on: intent
-            .built_on
-            .map(|built_on| built_on.format("%Y-%m-%d").to_string()),
+        built_on: intent.built_on,
         daniels_max_run_meters: intent.daniels_max_run,
         guard_held_weeks: intent.guard_held_weeks.iter().copied().collect(),
         ..record.clone()
@@ -116,32 +113,19 @@ pub(crate) fn plan_intent(record: &PlanRecord) -> Result<PlanIntent, MappingErro
     let run_caps = record
         .run_caps
         .as_ref()
-        .map(|caps| {
-            caps.iter()
-                .map(|(key, cap)| Ok((parse_date(key)?, *cap)))
-                .collect::<Result<BTreeMap<NaiveDate, f64>, MappingError>>()
-        })
-        .transpose()?;
+        .map(|caps| caps.iter().map(|(&date, &cap)| (date, cap)).collect());
     let levels = record.levels.as_ref().map(|levels| WeekLevels {
         before_week1: levels.before_week_1,
         weeks: levels.weeks.clone(),
         lead_in: levels.lead_in,
         before_lead_in: levels.before_lead_in,
     });
-    let realigned_layoff = match &record.realigned_layoff {
-        Some(layoff) => Some(DateStretch::new(
-            parse_date(&layoff.first)?,
-            parse_date(&layoff.last)?,
-        )),
-        None => None,
-    };
-    let built_on = record.built_on.as_deref().map(parse_date).transpose()?;
-    let recovery_from = record
-        .race_date
-        .as_deref()
-        .filter(|_| plan_type == PlanType::PostRace)
-        .map(parse_date)
-        .transpose()?;
+    let realigned_layoff = record
+        .realigned_layoff
+        .as_ref()
+        .map(|layoff| DateStretch::new(layoff.first, layoff.last));
+    let built_on = record.built_on;
+    let recovery_from = record.race_date.filter(|_| plan_type == PlanType::PostRace);
     Ok(PlanIntent {
         plan_type,
         taper_weeks: record.taper_weeks,
@@ -181,8 +165,8 @@ pub(crate) fn plan_intent(record: &PlanRecord) -> Result<PlanIntent, MappingErro
 /// `dateRangeRecord(dates)`: the days as a record stores a realigned plan's layoff.
 pub(crate) fn date_range_record(dates: &DateStretch) -> DateRangeRecord {
     DateRangeRecord {
-        first: dates.first.format("%Y-%m-%d").to_string(),
-        last: dates.last.format("%Y-%m-%d").to_string(),
+        first: dates.first,
+        last: dates.last,
     }
 }
 
@@ -204,8 +188,8 @@ pub(crate) fn stretch_record(
     cap_sec: Option<i32>,
 ) -> StretchRecord {
     StretchRecord {
-        first: dates.first.format("%Y-%m-%d").to_string(),
-        last: dates.last.format("%Y-%m-%d").to_string(),
+        first: dates.first,
+        last: dates.last,
         availability: availability_name(availability).to_string(),
         cap_sec,
     }
@@ -213,10 +197,7 @@ pub(crate) fn stretch_record(
 
 /// `stretch(r)`: the days a stored stretch covers.
 pub(crate) fn stretch(record: &StretchRecord) -> Result<DateStretch, MappingError> {
-    Ok(DateStretch::new(
-        parse_date(&record.first)?,
-        parse_date(&record.last)?,
-    ))
+    Ok(DateStretch::new(record.first, record.last))
 }
 
 /// A stored stretch's days, where the Kotlin `stretch(r).dates` reads them; the `require` on an
@@ -227,15 +208,8 @@ fn stretch_dates(record: &StretchRecord) -> Result<Vec<NaiveDate>, MappingError>
         .map_err(|error| MappingError::InvalidStretch(error.to_string()))
 }
 
-/// `LocalDate.parse`, as every stored date reads here.
-fn parse_date(text: &str) -> Result<NaiveDate, MappingError> {
-    text.parse::<NaiveDate>()
-        .map_err(|_| MappingError::InvalidDate(text.to_string()))
-}
-
-/// `progressionBasis(record)`: a plan's progression basis as its record stores it. The recent runs
-/// are read leniently — one whose date does not parse, or whose volume is not finite and positive, is
-/// left out rather than failing the record (`runCatching`).
+/// `progressionBasis(record)`: a plan's progression basis as its record stores it. A recent run
+/// whose volume is not finite and positive is still left out, matching the Kotlin read.
 pub(crate) fn progression_basis(record: &ProgressionBasisRecord) -> ProgressionBasis {
     ProgressionBasis {
         current_volume: Some(record.current_volume),
@@ -248,9 +222,8 @@ pub(crate) fn progression_basis(record: &ProgressionBasisRecord) -> ProgressionB
             .recent_runs
             .iter()
             .filter_map(|run| {
-                let date = run.date.parse::<NaiveDate>().ok()?;
                 let volume = RunVolume {
-                    date,
+                    date: run.date,
                     volume: run.volume,
                 };
                 (volume.volume.is_finite() && volume.volume > 0.0).then_some(volume)
@@ -272,7 +245,7 @@ pub(crate) fn progression_basis_record(basis: &ProgressionBasis) -> Option<Progr
                 .recent_runs
                 .iter()
                 .map(|run| RunVolumeRecord {
-                    date: run.date.format("%Y-%m-%d").to_string(),
+                    date: run.date,
                     volume: run.volume,
                 })
                 .collect(),
@@ -284,13 +257,8 @@ pub(crate) fn progression_basis_record(basis: &ProgressionBasis) -> Option<Progr
 pub(crate) fn goal_before_layoff(
     record: &GoalBeforeLayoffRecord,
 ) -> Result<GoalBeforeLayoff, MappingError> {
-    let start = parse_date(&record.layoff_start)?;
-    let layoff_last = record
-        .layoff_last
-        .as_deref()
-        .map(parse_date)
-        .transpose()?
-        .unwrap_or(start);
+    let start = record.layoff_start;
+    let layoff_last = record.layoff_last.unwrap_or(start);
     Ok(GoalBeforeLayoff {
         layoff_start: start,
         goal_sec: record.goal_time_sec,
@@ -301,9 +269,9 @@ pub(crate) fn goal_before_layoff(
 /// `goalBeforeLayoffRecord(goal)`: the goal as a record stores it.
 pub(crate) fn goal_before_layoff_record(goal: &GoalBeforeLayoff) -> GoalBeforeLayoffRecord {
     GoalBeforeLayoffRecord {
-        layoff_start: goal.layoff_start.format("%Y-%m-%d").to_string(),
+        layoff_start: goal.layoff_start,
         goal_time_sec: goal.goal_sec,
-        layoff_last: Some(goal.layoff_last.format("%Y-%m-%d").to_string()),
+        layoff_last: Some(goal.layoff_last),
     }
 }
 
@@ -330,6 +298,10 @@ mod tests {
 
     fn d(year: i32, month: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(year, month, day).expect("a real date")
+    }
+
+    fn stored_date(text: &str) -> NaiveDate {
+        text.parse().expect("a valid stored date")
     }
 
     /// Mirrors `PlanIntentMappingTest.kt`.
@@ -369,7 +341,7 @@ mod tests {
     #[test]
     fn older_layoff_and_progression_records_preserve_defaults() {
         let record = GoalBeforeLayoffRecord {
-            layoff_start: "2026-03-01".to_string(),
+            layoff_start: stored_date("2026-03-01"),
             goal_time_sec: 1200,
             layoff_last: None,
         };
@@ -377,7 +349,7 @@ mod tests {
         assert_eq!(goal.layoff_last, d(2026, 3, 1));
         assert_eq!(
             goal_before_layoff_record(&goal).layoff_last,
-            Some("2026-03-01".to_string())
+            Some(stored_date("2026-03-01"))
         );
         let plan = PlanRecord {
             folder_id: 10,
@@ -400,8 +372,8 @@ mod tests {
             updated
                 .goal_before_layoff
                 .as_ref()
-                .and_then(|goal| goal.layoff_last.as_deref()),
-            Some("2026-03-01")
+                .and_then(|goal| goal.layoff_last),
+            Some(d(2026, 3, 1))
         );
         let basis = ProgressionBasisRecord {
             current_volume: 20.0,
@@ -431,7 +403,7 @@ mod tests {
         assert_eq!(
             stored.as_ref().map(|stored| stored.recent_runs.clone()),
             Some(vec![RunVolumeRecord {
-                date: "2026-03-05".to_string(),
+                date: stored_date("2026-03-05"),
                 volume: 5000.0,
             }])
         );

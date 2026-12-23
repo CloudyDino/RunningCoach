@@ -32,7 +32,6 @@ pub mod oauth_errors;
 pub mod oauth_pkce;
 pub mod oauth_protocol;
 pub mod pending_intent;
-pub mod preference_platform;
 pub mod preference_records;
 pub mod preferences_access;
 #[cfg(all(feature = "desktop-store", not(target_arch = "wasm32")))]

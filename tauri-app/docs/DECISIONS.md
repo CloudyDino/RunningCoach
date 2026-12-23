@@ -2077,3 +2077,28 @@ batches. Decisions:
   macOS bundle is verified when the hosted runner is unavailable. Manual workflow dispatches do
   not request the scarce bundle by default; the command remains directly reproducible on a Mac.
 
+## 2026-12-23 — Slice 11 K2: storage-only cleanup (C9–C11)
+
+- **C9 leaves calendar events as the only persisted Away source.** The runtime local-Away
+  record/UUID mapping path is removed, including its stable-id MD5 implementation. Slice 05 writes
+  Away spans as calendar events, and slice 07 provides no local Away holder, so this K2 batch does
+  not port another adapter. Tests that need Away behaviour now pass `CalendarSpan`s directly; their
+  behavioural outputs, including a LIMITED span's seconds cap, are unchanged.
+- **C9 also removes persisted device-local injury reports.** Slice 07 has no holder for them.
+  Domain `InjuryReport` values and calendar-derived injury reports remain, and the old calendar
+  marker interpretation remains solely for slice 05/C15; K2 does not change C15 or the tag codec.
+- **C10 makes exactly four wire fields required:** `PlanRecord`'s and
+  `SharedPlanDetailsBaseline`'s `volumeCeilingMetersConfigured` and
+  `volumeCeilingSecondsConfigured`. Their presence distinguishes an explicit clear from an
+  unspecified shared setting, so a missing boolean must fail decode. `fitness_anchor` remains
+  `Option` because older and external plans legitimately have none; `guard_held_weeks` remains a
+  concrete `Vec<i32>` with an empty default because the current domain always represents the set
+  (including the empty set), and absence carries no separate product meaning.
+- **C11 makes every persisted date a `chrono::NaiveDate`.** This applies to manual races, plan
+  dates, run-cap keys, moved dates, history starts, anchors, deviations and targets, deletions,
+  ranges and stretches, layoff goals, and retained run volumes. Serde still emits the same canonical
+  ISO `YYYY-MM-DD` wire strings, and external API DTO dates remain strings. Mappings copy dates
+  rather than parse or format them.
+- **Date syntax is now a load-time invariant.** A malformed persisted date fails serde and becomes
+  `StoreError::Corrupt`; `StoredState::validate` keeps only semantic checks, notably `first <= last`.
+  The hand-written stored-date parser and its Kotlin/parser tests are removed.

@@ -10,7 +10,6 @@
 
 use std::collections::BTreeSet;
 
-use chrono::NaiveDate;
 use indexmap::IndexSet;
 use runningcoach_data::preference_records::{AthleteSettings, PlanRecord};
 use runningcoach_domain::analysed_plan::AnalysedPlan;
@@ -262,20 +261,8 @@ pub fn classify_plan(
         .cloned()
         .collect();
     let paces = workout_classifier::labelled_paces(&kept);
-    let race_date = record
-        .and_then(|record| record.goal_race_date())
-        .map(|date| {
-            NaiveDate::parse_from_str(date, "%Y-%m-%d")
-                .map_err(|_| MappingError::InvalidDate(date.to_string()))
-        })
-        .transpose()?;
-    let requested_start_date = record
-        .and_then(|record| record.requested_start_date.as_deref())
-        .map(|date| {
-            NaiveDate::parse_from_str(date, "%Y-%m-%d")
-                .map_err(|_| MappingError::InvalidDate(date.to_string()))
-        })
-        .transpose()?;
+    let race_date = record.and_then(|record| record.goal_race_date());
+    let requested_start_date = record.and_then(|record| record.requested_start_date);
     Ok(workout_classifier::classify(
         folder,
         &kept,
@@ -525,7 +512,7 @@ mod tests {
             },
         ];
         let deletion = DeletedWorkoutRecord {
-            date: "2026-12-07".to_string(),
+            date: NaiveDate::from_ymd_opt(2026, 12, 7).expect("a real date"),
             athlete_id: "athlete".to_string(),
             event_id: 100,
             state: deletion_state::EVENT_REMOVED.to_string(),
