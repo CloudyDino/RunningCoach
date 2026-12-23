@@ -291,16 +291,38 @@ traits:
 The feature is off by default and the module is doubly gated (feature + `not(target_arch =
 "wasm32")`), so the Wasm gate is unchanged; the dependencies are target-gated in `Cargo.toml`.
 
+### Browser storage — safety status and pending reads (slice 00 F6a, 2026-12-23)
+
+The F6a foundation is browser-only and lives in `crates/wasm-core/src/browser_store.rs`:
+
+- one versioned IndexedDB database per owner, `rc.owner.<ownerId>`, with `meta`, `state` and
+  `intents` stores; the state is K1's `StoredState<AppPreferences>` text, decoded and semantically
+  validated in Rust with the owner. JavaScript only drives IndexedDB/Web Locks; it does not parse,
+  re-encode or validate state or intent payloads.
+- `BrowserOwnerStore` implements K4's scoped-only `PreferencesAccess`: read-only/scoped loads and
+  CAS updates, typed `ResourceSet` overlap checks, owner/athlete `navigator.locks` names in stable
+  sorted order, ambiguous failure reporting and no unscoped fallback.
+- `StoreStatus` applies `Ready` > `LostOrUnreadable` > `Uninitialized`; `CommissioningRegistry`
+  requires a read-only probe for every enabled write operation. `commission` requires the
+  `StartNewSafetyHistory` attestation, writes `rc.owner-seen.<ownerId>` before replacing the
+  database, and records `unverifiedStart`. `pending(scope)` is read-only and returns only matching,
+  validated `PendingIntent`s (F6b owns all journal mutation).
+
+The feature-gated real-browser Wasm suite (`browser-tests`, headless Chrome) covers cross-frame
+lock exclusion/release, marker-before-database ordering, IndexedDB CAS, persistence, corrupt and
+newer metadata, missing probes, probe artifacts, scoped intent filtering and independent scoped
+updates. Node Wasm tests remain available without the browser feature.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 116 unit + 9 `native-transport` (feature-gated) + 7 integration (`record_formats`) |
-| `crates/app` | 60 unit + 2 integration (`write_path_parity`) |
+| `crates/data` | 122 unit + 9 `native-transport` (feature-gated) + 8 integration (`stored_state`) |
+| `crates/app` | 61 unit + 2 integration (`write_path_parity`) |
 | `apps/desktop` | 3 |
-| `crates/wasm-core` | 1 |
-| **workspace** | **1,121 by default; 1,130 with the data crate's `native-transport` feature — all passing** |
+| `crates/wasm-core` | 1 native; 4 Node Wasm; 11 with `browser-tests` in a real browser |
+| **workspace** | **1,129 by default; 1,138 with the data crate's `native-transport` feature** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):

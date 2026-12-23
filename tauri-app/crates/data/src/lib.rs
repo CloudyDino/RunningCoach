@@ -8,6 +8,7 @@
 //! hand-rolled crypto/encoding choices.
 
 pub mod app_info;
+pub mod commissioning;
 pub mod credential_choice;
 pub mod credentials;
 pub mod decode;
@@ -26,6 +27,7 @@ pub mod oauth_authorization;
 pub mod oauth_errors;
 pub mod oauth_pkce;
 pub mod oauth_protocol;
+pub mod pending_intent;
 pub mod preference_platform;
 pub mod preference_records;
 pub mod preferences_access;

@@ -1885,3 +1885,51 @@ feature. Decisions, in the order they were made:
   with the feature on the data crate is 119 unit + 8 integration. The parity suites pass unchanged
   and fixture regeneration is a no-op.
 
+## 2026-12-23 — Slice 00 F6a: browser store commissioning and pending inspection
+
+The F6a browser foundation adds the versioned owner store, the multi-tab lock, scoped preference
+CAS and the read-only journal surface. It deliberately stops before every journal mutation, recovery
+and network-write behavior; `pending` is available to the sign-in clear flow now, while F6b owns
+`begin`/`advance`/`expand`/`finish`/`with_pending`.
+
+- **The owner database is `rc.owner.<ownerId>`, schema version 1.** It has separate `meta`, `state`
+  and `intents` IndexedDB stores. `meta` contains the commissioned marker, revision and the
+  `unverifiedStart` history plus its typed attestation. `state` contains the compact K1
+  `StoredState<AppPreferences>` string. Every read decodes through `StoredState::load` and calls
+  `validate(owner)` in Rust; JavaScript never validates, parses or re-encodes a stored record.
+- **Status is a pure, shared precedence decision.** A valid commissioned state is `Ready`, even if
+  a probe or marker also reports a trace. Otherwise a DB trace, marker, unavailable/corrupt/newer
+  storage or positive probe is `LostOrUnreadable`; only a missing DB, missing marker and all-negative
+  probes are `Uninitialized`. Status treats marker/probe/storage failure as a lost trace rather
+  than returning success-shaped absence.
+- **Commissioning is the only creator.** `commission` first acquires
+  `rc:owner-library:<ownerId>`, verifies all enabled operations have registered probes, re-runs
+  each probe and refuses a positive result. It requires the typed `StartNewSafetyHistory`
+  attestation, then writes `rc.owner-seen.<ownerId>` before deleting/recreating the database.
+  A blocked or failed DB commit therefore leaves the marker behind and fails closed on the next
+  status read. A ready database cannot be recommissioned or erased.
+- **`PreferencesAccess` remains scoped-only.** The browser implementation refuses the unscoped
+  `load`/`update` trait methods. Scoped reads reject overlapping pending resources; scoped writes
+  take the owner and typed-athlete locks, revalidate K1 state, verify the transform changed only
+  declared partitions, perform all reads/conflict checks/revision comparison/write in one
+  readwrite transaction and commit only on `transaction.oncomplete`. An unrelated stale save is
+  rebased and transformed again; movement of a reserved partition is a refusal.
+- **Pending intent types are Rust-owned.** `PendingIntent` is version 1 with typed `ResourceSet`
+  and a versioned `details` object. Duplicate encoded resources, unknown fields/variants, blank
+  identities, unsupported schemas, overlapping resources within an intent and overlapping stored
+  intents fail closed. `pending(scope)` returns only typed overlap with the requested scope.
+- **Web Locks are fail-closed and non-waiting.** Stable sorted lock names are acquired with
+  `ifAvailable`; a missing manager or held lock executes no critical section. The implementation
+  keeps the JS lock callback pending while a Rust `LockLease` owns it, so cancellation and dropped
+  futures release every acquired lock. One immediate microtask retry handles the browser releasing
+  a just-returned lease; a genuinely held lock still returns busy.
+- **Real-browser evidence, not a JS fake:** the `browser-tests` feature runs 7 F6a Wasm cases in
+  headless Chrome alongside the 4 existing Wasm exports (11 total). They cover cross-frame lock
+  exclusion/release, marker-before-blocked-reset ordering, probe/missing-probe refusal, durable
+  scoped reload, typed pending filtering, independent scoped updates and exact IDB CAS plus
+  corrupt/newer metadata. The regular Node Wasm suite remains 4 cases because browser primitives
+  are intentionally not mocked there.
+- **Tests:** data is 115 → 122 unit (`CommissioningRegistry`, status precedence, pending intent and
+  duplicate resources); workspace is 1,122 → 1,129 by default. The browser feature adds 7 F6a
+  cases. No TypeScript, Svelte, Tauri, desktop storage or Kotlin oracle source changed.
+
