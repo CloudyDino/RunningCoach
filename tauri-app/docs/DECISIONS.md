@@ -1688,3 +1688,19 @@ Fixes for the 2026-12-22 migration review's Rust findings.
   bar, as Kotlin's short window class does; Settings is reached through the athlete switcher.
 - **Desktop window minimum** of 640 × 600, and ⌘/ toggles the shortcut list as Kotlin's `Shortcuts` does.
 
+
+## 2026-12-23 — Slice 00 F7: decouple merge checks from macOS runner capacity
+
+- **Merge-blocking Rust and parity work runs on Ubuntu.** Runs 51451964498 (twice) and 51208366198
+  were cancelled after GitHub could not acquire `macos-latest` within 15 minutes; the one acquired
+  run, 51444174268, completed the `rust` job in 28 minutes. Moving format, clippy, the workspace
+  suite, the `wasm32-unknown-unknown` check and Kotlin fixture staleness check off the macOS queue
+  removes the scarce runner from the critical path. The Ubuntu job installs Tauri's Linux native
+  dependencies before compiling the desktop crate and keeps the pinned Node, Java, Gradle, Rust,
+  wasm-pack and cache inputs.
+- **The packaged macOS app is checked only on pushes, with a 45-minute timeout.** Pull requests keep
+  the complete merge gate on Ubuntu; successful pushes to `main` or `tauri-migration` still get
+  Tauri packaging evidence. This is a non-blocking-before-merge policy rather than pretending a
+  macOS bundle is verified when the hosted runner is unavailable. Manual workflow dispatches do
+  not request the scarce bundle by default; the command remains directly reproducible on a Mac.
+
