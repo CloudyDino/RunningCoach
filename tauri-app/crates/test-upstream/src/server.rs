@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -100,7 +100,10 @@ fn serve_loop(listener: TcpListener, upstream: FakeIntervalsUpstream, stop: Arc<
                     }
                     Err(status) => (UpstreamResponse::error(status), None),
                 };
-                write_response(&mut stream, response, origin.as_deref());
+                if let Err(error) = write_response(&mut stream, response, origin.as_deref()) {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    eprintln!("loopback response failed: {error}");
+                }
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(2));
@@ -172,7 +175,11 @@ fn read_request(stream: &mut TcpStream) -> Result<UpstreamRequest, u16> {
     })
 }
 
-fn write_response(stream: &mut TcpStream, mut response: UpstreamResponse, origin: Option<&str>) {
+fn write_response(
+    stream: &mut TcpStream,
+    mut response: UpstreamResponse,
+    origin: Option<&str>,
+) -> std::io::Result<()> {
     if let Some(origin) = origin {
         response.headers.insert(
             "Access-Control-Allow-Origin".to_string(),
@@ -215,8 +222,11 @@ fn write_response(stream: &mut TcpStream, mut response: UpstreamResponse, origin
         head.push_str(&format!("{name}: {value}\r\n"));
     }
     head.push_str("\r\n");
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(response.body.as_bytes());
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(response.body.as_bytes())?;
+    stream.flush()?;
+    stream.shutdown(Shutdown::Both)?;
+    Ok(())
 }
 
 fn loopback_origin(request: &UpstreamRequest) -> Option<&str> {
