@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   rust:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: tauri-app
@@ -49,6 +49,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       - name: Install pinned Rust toolchain
         run: rustup install --no-self-update
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            patchelf
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: tauri-app
@@ -74,9 +82,30 @@ jobs:
             printf '%s\n' "$changes"
             exit 1
           fi
-      - name: Install desktop frontend dependencies
+
+  macos-bundle:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
         working-directory: tauri-app
-        run: npm ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tauri-app/.nvmrc
+          cache: npm
+          cache-dependency-path: tauri-app/package-lock.json
+      - name: Install pinned Rust toolchain
+        run: rustup install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tauri-app
+          key: ${{ hashFiles('tauri-app/rust-toolchain.toml') }}
+      - run: npm ci
       - name: Build and bundle Tauri
         working-directory: tauri-app/apps/desktop
         run: npx tauri build --debug
