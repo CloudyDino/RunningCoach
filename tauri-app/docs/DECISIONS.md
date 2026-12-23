@@ -2102,3 +2102,31 @@ batches. Decisions:
 - **Date syntax is now a load-time invariant.** A malformed persisted date fails serde and becomes
   `StoreError::Corrupt`; `StoredState::validate` keeps only semantic checks, notably `first <= last`.
   The hand-written stored-date parser and its Kotlin/parser tests are removed.
+
+## 2026-12-23 — Slice 00 F7: installed runner and measured sweeps
+
+- **macOS uses accessibility automation for the installed-app smoke, not WebDriver.** Tauri
+  WebDriver (`tauri-driver`) supports Windows and Linux, not macOS/WKWebView, so there is no
+  successful WebDriver path to provision for a macOS job. The fallback runner builds the actual
+  `.app`, launches it, waits for the first Dashboard heading in the System Events accessibility
+  tree, checks the installed binary for test/automation hooks and quits it. This is the single
+  installed-app runner macOS slot for future 01/10 journeys; it does not add a production IPC,
+  transport override, fixture selector or automation plugin. Its current coverage is deliberately
+  one visible element, not a complete installed journey.
+- **CI placement is push-only macOS plus merge-time Linux.** The macOS `.app` build and accessibility
+  smoke run in the push-only `macos-bundle` job; Rust, Wasm and Playwright gates remain on Ubuntu.
+  Windows/Linux `tauri-driver` journeys and the native keyring/file smoke stay TODO until the 00
+  fake profile and those runners are provisioned. F5/F6 lock/IDB fault suites stay TODO hooks rather
+  than passing placeholder steps. F5/F6 do not need to add another runner or fake.
+- **The current domain optimization profile stays at opt level 2.** The 27
+  `plan_generator_properties_test` tests all passed with identical assertions at package-only
+  opt level 3, but it did not improve execution. On the same Apple Silicon host, test / wall times
+  were 324.32 / 366.54 s cold and 351.82 / 352.01 s warm at level 2, versus 372.97 / 422.28 s cold
+  and 370.24 / 510.95 s warm at level 3. The level-3 warm wall time includes observed host contention;
+  it is still not evidence for a profile change. No case was shortened, disabled or duplicated.
+- **The complete heavy sweep is partitioned, not weakened.** A pinned `cargo-nextest` 0.9.154 job
+  uses four hash partitions over the same 27-test selector, with per-test slow/termination timing
+  in the `ci` profile. This reduces the wall-time impact of four >60 s cases while preserving every
+  assertion and the unchanged workspace and doctest runs. The optimized override remains an
+  experiment, not repository configuration.
+

@@ -504,6 +504,20 @@ pure `oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`.
 
 The Tauri command surface grows as each domain piece lands.
 
+### 8. Foundation CI and installed-app runner (slice 00 F7)
+
+Merge-blocking Rust, parity and Wasm checks run on Ubuntu with pinned toolchains and Tauri's Linux
+native dependencies. Four pinned `cargo-nextest` partitions cover the complete 27-test plan
+property sweep without changing the corpus or assertions. The measured package-only opt-level-3
+experiment did not beat the existing opt-level-2 profile, so `Cargo.toml` is unchanged.
+
+The macOS installed-app feasibility gate chose System Events accessibility automation because
+Tauri WebDriver is not available for WKWebView. `scripts/ci/macos-installed-app-smoke.sh` launches
+the built `.app`, asserts the Dashboard heading is visible in the accessibility tree, rejects
+automation/test-profile strings in the binary and exits. The push-only macOS bundle job is the
+single runner location for later native journeys; Linux/Windows `tauri-driver`, native fake and
+keyring/file integration, and F6 browser lock/IDB faults are explicit downstream TODO hooks.
+
 ## How to extend
 
 1. Port the Kotlin file to a Rust module; map names one-to-one.

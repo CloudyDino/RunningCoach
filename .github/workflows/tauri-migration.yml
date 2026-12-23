@@ -111,6 +111,71 @@ jobs:
       - name: Build and bundle Tauri
         working-directory: tauri-app/apps/desktop
         run: npx tauri build --debug
+      - name: Smoke test the installed macOS app
+        run: bash scripts/ci/macos-installed-app-smoke.sh
+
+  measured-sweeps:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: ["hash:1/4", "hash:2/4", "hash:3/4", "hash:4/4"]
+    defaults:
+      run:
+        working-directory: tauri-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tauri-app
+          key: sweeps-${{ hashFiles('tauri-app/rust-toolchain.toml') }}
+      - name: Install pinned nextest
+        run: cargo install cargo-nextest --version 0.9.154 --locked
+      - name: Run a measured property-sweep partition
+        run: |
+          /usr/bin/time -p cargo nextest run --profile ci \
+            -p runningcoach-domain \
+            -E 'test(plan_generator_properties_test)' \
+            --partition '${{ matrix.partition }}'
+
+  wasm:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tauri-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tauri-app/.nvmrc
+          cache: npm
+          cache-dependency-path: tauri-app/package-lock.json
+      - name: Install pinned Rust toolchain
+        run: rustup install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tauri-app
+          key: wasm-${{ hashFiles('tauri-app/rust-toolchain.toml') }}
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.15.2 --locked
+      - run: npm ci
+      - name: Test Wasm and build the production web bridge
+        env:
+          CARGO_TARGET_DIR: target/wasm-isolated
+        run: |
+          wasm-pack test --node crates/wasm-core
+          npm run wasm:build -w runningcoach-web
+          npm run build -w runningcoach-web
+
+  # F5 TODO: add the native fake integration job when the loopback state machine lands.
+  # F6a/F6b TODO: add the browser lock/IndexedDB fault and recovery job when its suites land.
+  # 08/09 TODO: add real-keyring/file and Pages/production evidence on Windows/Linux runners.
 
   frontend:
     runs-on: ubuntu-latest
