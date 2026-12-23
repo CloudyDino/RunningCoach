@@ -419,10 +419,16 @@ test("phone agenda scrolls when a swipe starts on a workout", async ({ page, con
   await chip.scrollIntoViewIfNeeded();
   const before = (await chip.boundingBox())!;
   const touch = await context.newCDPSession(page);
-  await touch.send("Input.synthesizeScrollGesture", {
-    x: Math.round(before.x + before.width / 2), y: Math.round(before.y + before.height / 2),
-    yDistance: -300, gestureSourceType: "touch", speed: 1200,
-  });
+  const x = Math.round(before.x + before.width / 2);
+  const y = Math.round(before.y + before.height / 2);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let distance = 30; distance <= 300; distance += 30) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove", touchPoints: [{ x, y: y - distance }],
+    });
+    await page.waitForTimeout(16);
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(async () => (await chip.boundingBox())!.y).toBeLessThan(before.y - 100);
   await expect(page.getByRole("complementary", { name: "Workout details" })).toHaveCount(0);
 });
