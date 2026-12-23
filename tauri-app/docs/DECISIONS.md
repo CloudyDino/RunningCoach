@@ -1885,3 +1885,41 @@ feature. Decisions, in the order they were made:
   with the feature on the data crate is 119 unit + 8 integration. The parity suites pass unchanged
   and fixture regeneration is a no-op.
 
+## 2026-12-23 — Slice 00 F5a: the native synthetic upstream and auth fixture
+
+The F5a batch adds the single loopback fake and the shared test-profile contract described by
+[`slices/00-foundation.md`](slices/00-foundation.md). Decisions:
+
+- **`runningcoach-test-upstream` is a `publish = false` workspace crate with only a native
+  dev-dependency edge from `runningcoach-data`.** Its public API is compiled out on `wasm32`, it
+  has no production dependants, and neither Tauri nor the Wasm bridge enables it as a runtime
+  feature. The workspace member is test infrastructure only, which keeps `cargo test --workspace`
+  authoritative without allowing an app build to import it.
+- **One `FakeIntervalsUpstream` owns all F5a state.** Direct tests and the loopback HTTP adapter
+  share the same mutex-protected state and request log. Per-server state is isolated, all
+  credentials/athletes/dates are synthetic, and the adapter binds only `127.0.0.1`; it performs no
+  outbound I/O.
+- **The seed preserves the oracle's owner/coached/private/stranger policy and applied plan.**
+  Profile responses carry the literal independent `WireFields` names and the synthetic echoed key,
+  so `IntervalsClient` proves it strips the key before decoding. Training-plan GET/PUT and the
+  synthetic folder/workout seed are present; activities, wellness, calendar, library endpoints and
+  faults stay for F5b.
+- **The authorize/approve HTTP wrapper is new F5a infrastructure around the Kotlin grant model.**
+  GET `/oauth/authorize` validates the S256 request and serves a test-only approval form; POST
+  `/oauth/approve` is one-use and returns the callback `Location` with `code` and `state`. The
+  wrapper has a restrictive CSP and loopback-only CORS allowance. Production authorize URL and
+  callback configuration are not exposed or overridden.
+- **Exchange now validates RFC 7636 S256 exactly, per the F5a brief rather than the Kotlin fake's
+  exact-verifier shortcut.** The grant is removed before validation, so a bad verifier consumes
+  it; a successful exchange creates only an OAuth Bearer credential. Token exchange sends no
+  Authorization header, and revoke removes the exact credential. The real `oauth_pkce` helper and
+  `IntervalsClient` are used by integration tests rather than reimplementing client behavior.
+- **`TestProfile` is test-support-only and contains exactly the shared composition fields:**
+  `config_dir`, `keychain_service`, `fake_base_url`, and a fixed `clock`. Its service name is a
+  distinct synthetic test value, while the default clock/date match `SyntheticIntervals`
+  (`2026-12-07`). Future slices consume the type through test composition only.
+- **Tests:** 9 support-crate tests cover auth, CORS, wire fields, plan application, authorize/approve,
+  S256 consumption, revoke and the profile clock; 3 data integration tests drive the real
+  `IntervalsClient` and F1 `NativeTransport` over loopback HTTP. The documented workspace total is
+  1,122 → 1,131 by default and 1,143 with F1's native transport enabled.
+

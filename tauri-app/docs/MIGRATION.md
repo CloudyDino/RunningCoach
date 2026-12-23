@@ -291,16 +291,41 @@ traits:
 The feature is off by default and the module is doubly gated (feature + `not(target_arch =
 "wasm32")`), so the Wasm gate is unchanged; the dependencies are target-gated in `Cargo.toml`.
 
+### Test upstream — synthetic auth foundation (slice 00 F5a, 2026-12-23)
+
+`crates/test-upstream` is the migration's single native loopback upstream. It is `publish = false`,
+has no production dependants, and is exposed to `runningcoach-data` only as a native dev-dependency;
+its public API is compiled out for `wasm32`. The crate ports the Kotlin `SyntheticIntervals` seed and
+the F5a subset of `FakeIntervalsUpstream`: synthetic coach/coached/private/stranger athletes,
+athlete profiles and sport settings, applied training plans, Basic and Bearer authorization, the
+one-use OAuth grant model and revoke. A shared state machine backs both direct tests and the
+loopback HTTP wrapper, so there is no second fake.
+
+The HTTP wrapper adds the F5a authorize/approve pages the Kotlin oracle did not have: `/oauth/authorize`
+returns an approval form, `/oauth/approve` creates the stateful grant and redirects with `code` and
+`state`, `/api/oauth/token` consumes the code before RFC 7636 S256 validation, and
+`/api/v1/disconnect-app` removes the exact Bearer credential. The server binds only `127.0.0.1`,
+supports loopback-origin CORS preflights, and exposes requests and landed state changes to tests.
+`TestProfile { config_dir, keychain_service, fake_base_url, clock }` supplies isolated composition
+with a fixed synthetic date and keychain service.
+
+Native integration tests drive `runningcoach-data`'s real `IntervalsClient`, OAuth exchange/revoke and
+F1 `NativeTransport` against the HTTP wrapper. They cover Basic profile/plan reads, plan application,
+OAuth coach-app refusal, authorize/approve redirect, successful S256 exchange, one-use rejection and
+revocation. Nine support-crate tests plus three end-to-end data tests were added; the F5b full fake
+state and fault injection remain pending.
+
 ### Test totals
 
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 116 unit + 9 `native-transport` (feature-gated) + 7 integration (`record_formats`) |
-| `crates/app` | 60 unit + 2 integration (`write_path_parity`) |
+| `crates/data` | 115 unit + 9 `native-transport` unit (feature-gated) + 11 integration |
+| `crates/app` | 61 unit + 2 integration (`write_path_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 |
-| **workspace** | **1,121 by default; 1,130 with the data crate's `native-transport` feature — all passing** |
+| `crates/test-upstream` | 9 native-only |
+| **workspace** | **1,131 by default; 1,143 with the data crate's `native-transport` feature — all passing** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):
