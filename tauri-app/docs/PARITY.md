@@ -35,10 +35,6 @@ Current fixtures:
     - 24 requests the validator rejects (INVALID) or blocks (BLOCKED).
 - `rule-corpus.tsv`: differential scenarios for `WeekSpread`, `LayoffRule`, `QualityRules`
   (including the three-zone rule 3 case), `AwayRule` and `VolumeRules`
-- `record-formats.tsv` (from `RecordFormatExporter.kt`): 23 strict-format payloads — 11 browser
-  preferences records and 12 `runningcoach:v1` plan-details payloads — each with the canonical bytes
-  Kotlin re-encodes it to, or `-` where Kotlin rejects it. Read by
-  `cargo test -p runningcoach-data --test record_formats`.
 - `write-path-corpus.tsv.gz` (from `WritePathExporter.kt`): 84 plans — every 37th plan-corpus
   case that validates — each with the full request and Kotlin's answers on the write path:
   `RulesEngine.planChecks` (rule, name, fingerprint), `PlanVerifier.preWrite` (check, status,

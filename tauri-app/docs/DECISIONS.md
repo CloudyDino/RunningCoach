@@ -1739,3 +1739,55 @@ feature. Decisions, in the order they were made:
   deadline, redirects, status pass-through, network failure), all passing; the data crate holds 125
   unit tests with the feature (116 without) + 7 integration.
 
+## 2026-12-23 — Slice 11 K1: Kotlin-compat cleanup — the stored state
+
+The first batch of slice 11 ([`slices/11-kotlin-compat-cleanup.md`](slices/11-kotlin-compat-cleanup.md)):
+the stored-record layer stops mirroring the Kotlin app's strict JSON codec. This supersedes the
+2026-12-15 "strict record formats (review A1)" and "RetiredBasisFields" entries above, which are kept
+as dated records. Decisions, in the order they were made:
+
+- **A versioned `StoredState` envelope replaces the record-format codec.** Everything the app
+  persists is one `StoredState<T>` with a `schemaVersion` (now `1`) and an ordered `MIGRATIONS`
+  table — empty for v1, the first schema this app writes, so there is nothing to migrate from. A
+  file from a newer build is refused (`StoreError::NewerSchema`), so an older build never writes
+  over state it cannot read. `load` does not run `validate` (the caller composes them), and
+  `load_with(text, migrations)` is the seam a test supplies its own migration table through to prove
+  the hook runs.
+- **`deny_unknown_fields` is on the envelope only.** Unknown *nested* fields (the retired basis
+  fields, say) are still decode-ignored per serde's default, so a record holding them loads as
+  before; only unknown *top-level* fields are refused, so a state from a different build is never
+  read as this one's.
+- **Strict encoding is stripped.** `preference_records` loses `skip_serializing_if`, `lenient_*`,
+  `STRICT`, `StrictGuard`, `encode_strict`, `encode_plain`, the manual `Deserialize for PlanRecord`
+  and `transform_stored`: every field is always written, and the derived decoder refuses malformed
+  input instead of silently dropping entries. A record that does not decode — including one whose
+  nested safety entries are malformed — is `Corrupt`, never silently repaired.
+- **Five lenient-reading tests flip (C8).** The tests that asserted a malformed moved event, moved
+  workout, accepted deviation, deletion or rule target was "left out and the rest of the file loads"
+  now assert the whole record is refused. The `assert_contains_all` helper recurses into equal-length
+  arrays, so a saved record that writes a field the legacy one left out (a `null` the new policy
+  always writes) still counts as containing every field the legacy one had.
+- **`encode(pretty)` refuses a non-finite float** with `StoreError::Encode`, as the stored records
+  always have (`crate::finite`). Finite floats are an encode-side guarantee, not a `validate` check:
+  JSON holds none, and the encoder refuses them.
+- **`validate`'s messages are reworded** from "Browser …" to "stored …"; every check is ported
+  one-for-one from the browser codec (owner match and non-blank, athlete identity, away-period id
+  presence/distinctness and date order, race-result and injury-report dates, plan key == folder id /
+  owner / athlete, moved-event athlete, moved-workout / deviation / stretch / run-cap /
+  realigned-layoff / goal-layoff dates, deleted-workout state in `deletion_state::ALL`). The
+  away-period checks stay until K2 removes the Away path, and `encode` does not apply
+  `with_away_period_ids` (K2).
+- **The golden is `crates/data/tests/fixtures/stored_state/v1.json`** (compact, no trailing
+  newline): a synthetic, fully representative state that round-trips byte-for-byte through `load` +
+  `encode(false)`, with the pretty re-encode parsing to an equal state. Eight integration tests cover
+  the golden round trip, the test-only v0→v1 hook, newer-schema refusal, corrupt input, a malformed
+  nested entry, every semantic check, and the non-finite float.
+- **Deleted:** `record_formats.rs`, `json_config.rs`, `retired_basis_fields.rs`, their integration
+  test and the `record-formats.tsv` fixture, and `RecordFormatExporter.kt`; `ParityFixtureExporter.kt`
+  no longer calls the record-format exporter. Regenerating the corpus is a no-op except for the
+  removed fixture (the oracle `src/` is unchanged). The `plan_details` legacy codec had no app or
+  domain callers, so losing its only consumer is safe.
+- **Test counts:** workspace 1,121 → 1,118 (data unit 116 → 112; −7 `record_formats`, −3
+  `retired_basis`, −1 `json_config`, +8 `stored_state`). The parity suites (`plan_parity`,
+  `rule_parity`, `write_path_parity`, `decimal_oracle`) pass unchanged.
+
