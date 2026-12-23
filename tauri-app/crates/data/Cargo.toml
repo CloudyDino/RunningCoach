@@ -9,6 +9,11 @@ version.workspace = true
 # `wasm32` (the Wasm transport is slice 00 F4); it turns on the async reqwest engine and the tokio
 # deadline timer the native `Transport` needs.
 native-transport = ["dep:reqwest", "dep:tokio"]
+# Slice 00 F2: the keyring-backed `SecretStore` (the OS secret store). Off by default and never
+# enabled for `wasm32`; the desktop backend turns it on. The keyring dependency is declared once per
+# supported platform below, each with exactly one real backend, so keyring never falls back to the
+# in-memory mock store it uses when no backend feature applies to the target.
+secret-store = ["dep:keyring"]
 
 [dependencies]
 # No `runningcoach-domain` dependency: the Kotlin oracle's `data/` and `oauth/` files import
@@ -39,6 +44,25 @@ getrandom = "0.3"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 reqwest = { version = "0.13", optional = true, default-features = false, features = ["rustls"] }
 tokio = { version = "1", optional = true, features = ["time"] }
+
+# Slice 00 F2: the OS secret store, native-only and behind `secret-store`. keyring has no default
+# features and uses an in-memory mock store whenever no backend feature applies to the target, so
+# each supported platform is declared with exactly one real backend and the mock can never be the
+# fallback: `apple-native` on macOS/iOS, `windows-native` on Windows, and the synchronous Secret
+# Service with Rust-side crypto (`crypto-rust`) on Linux/FreeBSD/OpenBSD.
+#
+# Pinned to the 3.x line (`3.6`) because the port mirrors its `Entry` + typed-`Error` API. NOTE:
+# the 4.x line is a different, store-based API (the `keyring` crate became a facade over
+# `keyring-core` + per-platform store crates), so moving off 3.x is a deliberate re-port, not a
+# version bump — track it as a future upgrade (see DECISIONS, slice 00 F2).
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = ["windows-native"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+keyring = { version = "3.6", optional = true, default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.3", features = ["wasm_js"] }

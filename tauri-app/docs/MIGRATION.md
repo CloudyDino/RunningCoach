@@ -422,9 +422,11 @@ their subjects (the data layer and the app services respectively).
 ### 6. OAuth loopback / platform adapters
 
 The native transport and platform landed with slice 00 F1 (`native_transport.rs`, feature
-`native-transport`); the OAuth loopback server and the Wasm transport (slice 00 F4) remain, with
-the desktop/web app layers. The data crate ships the pure `oauth_pkce`/`oauth_protocol`/
-`oauth_errors` + `getrandom`.
+`native-transport`); the keyring-backed `SecretStore` (the OS secret store) landed with slice 00 F2
+(`secret_store.rs`, feature `secret-store`, native-only), mirroring `main/data/SecretStore.kt` —
+the desktop backend wires it into commands in a later slice. The OAuth loopback server and the Wasm
+transport (slice 00 F4) remain, with the desktop/web app layers. The data crate ships the pure
+`oauth_pkce`/`oauth_protocol`/`oauth_errors` + `getrandom`.
 
 ### 7. Tauri command surface
 

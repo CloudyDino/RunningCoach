@@ -31,5 +31,9 @@ pub mod preference_records;
 pub mod preferences_access;
 // Slice 11 K4: the typed write reservations (Kotlin's `WriteReservations` + `PreferenceResources`).
 pub mod reservation;
+// Slice 00 F2: the keyring-backed `SecretStore` (Kotlin's `KeyringSecretStore`). Native-only and
+// feature-gated; the Wasm build never compiles it, so the keyring dependency never reaches `wasm32`.
+#[cfg(all(feature = "secret-store", not(target_arch = "wasm32")))]
+pub mod secret_store;
 pub mod stored_state;
 pub mod transport_platform;
