@@ -132,7 +132,7 @@ test("calendar moves and deletes a loose workout and saves a time-off span from 
 });
 
 test("desktop pointer drags a workout and marks a time-off range", async ({ page }, info) => {
-  test.skip(info.project.name === "phone", "Desktop pointer input only.");
+  test.skip(info.project.use.isMobile || info.project.use.hasTouch, "Desktop pointer input only.");
   await open(page, "Calendar");
   const from = calendarDay(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });
   const target = calendarDay(page, "2026-12-11");
@@ -158,8 +158,8 @@ test("desktop pointer drags a workout and marks a time-off range", async ({ page
   await expect(editor.getByLabel("Last day")).toHaveValue("Thu 17 Dec 2026");
 });
 
-test("phone agenda lifts a workout only after a touch hold", async ({ page, context, browserName }) => {
-  test.skip(browserName !== "chromium", "CDP drives genuine touch input in Chromium.");
+test("phone agenda lifts a workout only after a touch hold", async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "CDP touch input runs in the phone project.");
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "Calendar");
   const source = calendarDay(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });
@@ -411,8 +411,8 @@ test("calendar week totals follow the distance unit", async ({ page }) => {
   expect(Number(plannedKm)).toBeCloseTo(Number(plannedMi) * 1.609344, 0);
 });
 
-test("phone agenda scrolls when a swipe starts on a workout", async ({ page, context, browserName }) => {
-  test.skip(browserName !== "chromium", "CDP drives genuine touch input in Chromium.");
+test("phone agenda scrolls when a swipe starts on a workout", async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "CDP touch input runs in the phone project.");
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, "Calendar");
   const chip = calendarDay(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });

@@ -19,7 +19,16 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
-    { name: "phone", use: { ...devices["iPhone 13"] } },
+    { name: "iphone", use: { ...devices["iPhone 13"] } },
+    {
+      name: "phone",
+      grep: /phone agenda/,
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+      },
+    },
   ],
   webServer: [
     { command: `npm run preview -w runningcoach-web -- --host 127.0.0.1 --port ${webPort} --strictPort`,

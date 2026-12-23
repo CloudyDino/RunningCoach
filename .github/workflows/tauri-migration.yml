@@ -9,6 +9,8 @@ on:
       - "settings.gradle.kts"
       - "gradle/**"
       - ".github/workflows/tauri-migration.yml"
+      - "!tauri-app/docs/**"
+      - "!**/*.md"
   push:
     branches: [main, tauri-migration]
     paths:
@@ -18,6 +20,8 @@ on:
       - "settings.gradle.kts"
       - "gradle/**"
       - ".github/workflows/tauri-migration.yml"
+      - "!tauri-app/docs/**"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
