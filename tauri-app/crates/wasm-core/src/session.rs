@@ -955,12 +955,15 @@ fn export_settings_error(error: SettingsCommandErrorV1) -> JsValue {
     export_error(error)
 }
 
-pub(crate) fn attach_graph(graph: Rc<CalendarGraph>) {
-    SESSION_CORE.with(|core| core.attach_graph(graph));
-}
-
 pub(crate) fn detach_graph() {
     SESSION_CORE.with(|core| core.detach_graph());
+}
+
+pub(crate) fn attach_graph_with_recovery(graph: Rc<CalendarGraph>, recovery: Rc<RecoveryRouter>) {
+    SESSION_CORE.with(|core| {
+        *core.recovery.borrow_mut() = recovery;
+        core.attach_graph(graph);
+    });
 }
 
 pub(crate) fn set_auth_source(source: Rc<dyn Fn() -> (AuthSnapshotV1, BTreeMap<String, String>)>) {

@@ -44,7 +44,7 @@ use web_sys::AbortSignal;
 use crate::browser_plan::BrowserPlanRecovery;
 use crate::browser_store::{BrowserClearInspection, BrowserClearPermit, BrowserOwnerStore};
 use crate::browser_transport::{BrowserPlatform, BrowserTransport};
-use crate::session::{self, AuthSnapshotV1, RecoveryRouter, SessionHandle};
+use crate::session::{self, AuthSnapshotV1, RecoveryRouter};
 
 thread_local! {
     static BROWSER_SIGN_IN: RefCell<Option<Rc<BrowserSignIn>>> = const { RefCell::new(None) };
@@ -361,7 +361,7 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
         BrowserPlanRecovery::new(writer)
             .register(&router)
             .expect("plan recovery operation is unique");
-        let _ = SessionHandle::from_graph_with_recovery(graph, router);
+        session::attach_graph_with_recovery(graph, router);
         session
     }
 
