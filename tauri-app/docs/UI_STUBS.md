@@ -276,3 +276,10 @@ ticket's intent or checked row ref. The holder preserves untouched cap seconds a
 while touched caps use whole minutes from 1 to 600. 05 still owns all writes and production
 availability routes remain `UNAVAILABLE`; fixture calls are evidence-only. The synthetic Settings
 “Add away period” action is removed, leaving Calendar as the normal entry point.
+## 2026-12-24 — Slice 02 B analysis and summary contract
+
+Dashboard, Suggestions, sidebar flags and Form remain on their existing unavailable/fixture-only
+boundaries. Batch B adds the real app-layer read context, fresh fingerprint recheck and one
+per-athlete summary publisher, but intentionally exposes no Svelte service or public command yet.
+No `// BACKEND:` Dashboard/Suggestions row is retired by B; batch C/D owns the visible Dashboard,
+and 01/06 own their respective subscriber and page wiring.

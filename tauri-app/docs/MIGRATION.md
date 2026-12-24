@@ -507,7 +507,7 @@ F6b completes the F6a owner store's journal mutation and recovery seams:
 |---|---|
 | `crates/domain` | 933 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 117 unit by default; 132 with `desktop-store` + `secret-store`; 126 with `native-transport`; 141 with all three features; 14 integration by default; 21 with `native-transport` (7 need it) |
-| `crates/app` | 174 unit + 18 integration (`availability_write_paths`, `write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
+| `crates/app` | 174 unit + 39 integration (`availability_write_paths`, `write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`, `analysis_read`, `suggestions_summary`) |
 | `apps/desktop` | 12 |
 | `crates/wasm-core` | 1 native; 23 Node Wasm; 41 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 39 native-only |
@@ -913,3 +913,20 @@ the pending OAuth callback without replacing the working session.
 - Focused B2 adds 8 Rust integration cases, shared TypeScript policy/ref cases and four Settings
   flow assertions. Calendar/Settings/Suggestions now use the same checked-ref validation boundary;
   no production write or duplicate replay control was added.
+### App — Dashboard GET-only analysis batch B (slice 02, 2026-12-24)
+
+- `AnalysisSession`, `AnalysisContext` and `AnalysedFolder` now compose F3's captured owner/athlete
+  scope, F3 scoped preferences and `AthleteReads`, 03 1b's `SharedPlanRead`, 04's calendar
+  schedule and 05 A's strict report marker for a single read-only analysis pass. Method hints are
+  advisory input only; this path owns no preference, plan or upstream write.
+- `analyse_read` returns typed serializable context and ordered plan/calendar findings. Its
+  reviewed evidence is freshly reread through `recheck_fingerprint`, including ownership, folder
+  start, ordered workouts and notes, record, settings excluding rejected fingerprints, and the
+  other live rule inputs. `AcceptContext` remains a 06-owned type.
+- `suggestions_summary` is the one per-athlete publication point for the separate actionable
+  count and Dashboard rows. Selection/connection/load/page generations reject A→B→A and
+  out-of-order completions; failures retain the last completed count, successful zero is known,
+  removed athletes are pruned, and 06 can submit newer page results.
+- Twenty-one synthetic contract tests are added: 8 analysis/fingerprint/read-window cases and 13
+  summary/stale/retention cases. No consumer write tests, public command, Svelte state or fixture
+  retirement is included in this batch.
