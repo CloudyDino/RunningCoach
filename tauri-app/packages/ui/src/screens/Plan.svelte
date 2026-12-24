@@ -25,9 +25,30 @@
   // The form edits a copy of the holder's draft and sends each change back, so typing never waits on a round trip and
   // the draft is still there after a tab change.
   let draft = $state<PlanDraft>(untrack(() => structuredClone(session.generator.draft)));
+  let draftRevision = $state(untrack(() => session.generator.draftRevision));
+  let syncing = JSON.stringify(untrack(() => session.generator.draft));
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const incoming = session.generator;
+    if (incoming.draftRevision !== draftRevision) {
+      draft = structuredClone(incoming.draft);
+      draftRevision = incoming.draftRevision;
+      syncing = JSON.stringify(incoming.draft);
+    }
+  });
   $effect(() => {
     const next = $state.snapshot(draft) as PlanDraft;
-    untrack(() => void services.updateDraft(next));
+    const key = JSON.stringify(next);
+    if (key === syncing) return;
+    syncing = key;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      untrack(() => void services.updateDraft({
+        revision: draftRevision,
+        selectionEpoch: session.generator.selectionEpoch,
+        draft: next,
+      }).catch(e => { formError = (e as Error).message; }));
+    }, 80);
   });
   let modal = $state<"race" | "replace">();
   let result = $state<PlanReceipt>();
@@ -46,6 +67,8 @@
   const generator = $derived(session.generator);
   const units = $derived(session.preferences.units);
   const errors = $derived(generator.errors);
+  const volumeUnit = $derived(generator.volumeUnit ?? unitLabel(units));
+  const writesAvailable = $derived(generator.writesAvailable === true);
   const recovery = $derived(session.athlete.recovery.find(r => r.kind === "Plan"));
   const locked = $derived(!!session.lock || !!recovery);
   const applied = $derived(session.athlete.plans.find(p => p.id === session.athlete.appliedPlanId));
@@ -53,8 +76,8 @@
   const raceSelected = $derived(draft.type === "Race");
   const recovering = $derived(draft.type === "Post-race recovery");
   const anchor = $derived(generator.anchor);
-  const anchorText = $derived(draft.raceResult ? `Manual race · ${draft.raceResult.distance} in ${draft.raceResult.time}`
-    : anchor.source === "effort" ? `Hard effort · VDOT ${anchor.vdot?.toFixed(1)}` : anchor.source === "easy" ? "estimated from your easy runs" : "None yet");
+  const anchorText = $derived(generator.anchor.label ?? (draft.raceResult ? `Manual race · ${draft.raceResult.distance} in ${draft.raceResult.time}`
+    : anchor.source === "effort" ? `Hard effort · VDOT ${anchor.vdot?.toFixed(1)}` : anchor.source === "easy" ? "estimated from your easy runs" : "None yet"));
   const runs = $derived(allRuns ? session.athlete.runs : session.athlete.runs.filter(r => r.hard || draft.hardEfforts.includes(r.id)));
   const athlete = $derived(session.athletes.find(a => a.id === session.athleteId)?.name ?? "the athlete");
 
@@ -68,6 +91,17 @@
     draft.hardEfforts = draft.hardEfforts.includes(id) ? draft.hardEfforts.filter(r => r !== id) : [...draft.hardEfforts, id];
   }
   usePageHeader(() => ({ title: "New plan", context: `for ${athlete}`, tools: headerTools }));
+  async function flushDraft() {
+    clearTimeout(draftTimer);
+    const next = $state.snapshot(draft) as PlanDraft;
+    if (JSON.stringify(next) === JSON.stringify(session.generator.draft)) return;
+    await services.updateDraft({
+      revision: draftRevision,
+      selectionEpoch: session.generator.selectionEpoch,
+      draft: next,
+    });
+    syncing = JSON.stringify(next);
+  }
   async function handleWrite(write: () => Promise<PlanReceipt>) {
     formError = "";
     result = undefined;
@@ -79,6 +113,8 @@
   async function create(andApply: boolean) {
     submitted = true;
     formError = "";
+    try { await flushDraft(); }
+    catch (e) { formError = (e as Error).message; return; }
     if (!andApply) return handleWrite(() => services.createPlan(false));
     try { replace = await services.reviewReplace(); allDays = false; modal = "replace"; }
     catch (e) { formError = (e as Error).message; }
@@ -86,6 +122,7 @@
   async function saveRace(e: SubmitEvent) {
     e.preventDefault();
     try {
+      await flushDraft();
       await services.addRaceResult({ day: (parseDay(raceDay) ?? "") as Day, distance: raceDistance, time: raceTime });
       draft.raceResult = session.generator.draft.raceResult;
       formError = "";
@@ -96,7 +133,7 @@
 
 {#snippet headerTools()}
   <small class="muted history">Uses {generator.historyWeeks} weeks of history</small>
-  <button disabled={!applied || locked || session.realign.open} title={applied ? undefined : "Apply a plan to realign it."}
+  <button disabled={!writesAvailable || !applied || locked || session.realign.open} title={applied ? undefined : "Apply a plan to realign it."}
     onclick={() => services.openRealign()}>Realign</button>
 {/snippet}
 
@@ -123,7 +160,7 @@
           <select bind:value={draft.raceDistance}>{#each distances as name}<option>{name}</option>{/each}</select>
         </label>
       {:else if draft.type === "Base building"}
-        <label class="field">Weeks <input type="number" min="1" max="52" bind:value={draft.weeks} onblur={() => left.weeks = true} />
+        <label class="field">Weeks <input inputmode="numeric" bind:value={draft.weeks} onblur={() => left.weeks = true} />
           {#if showError("weeks")}<small class="error">{showError("weeks")}</small>{/if}</label>
       {/if}
       <DateField label="Start date" bind:value={draft.start} error={showError("start")} onblur={() => left.start = true} />
@@ -164,10 +201,10 @@
     {/if}
     <div class="fields">
       <label class="field">Starting weekly volume
-        <span class="with-suffix"><input type="number" min="0" step="0.1" bind:value={draft.startVolume} onblur={() => left.volume = true} />{@render suffix(unitLabel(units))}</span></label>
+        <span class="with-suffix"><input inputmode="decimal" bind:value={draft.startVolume} onblur={() => left.volume = true} />{@render suffix(volumeUnit)}</span></label>
       {#if !recovering}
         <label class="field">{draft.type === "Base building" ? "Target weekly volume" : "Weekly ceiling"}
-          <span class="with-suffix"><input type="number" min="0" step="0.1" bind:value={draft.peakVolume} onblur={() => left.volume = true} />{@render suffix(unitLabel(units))}</span></label>
+          <span class="with-suffix"><input inputmode="decimal" bind:value={draft.peakVolume} onblur={() => left.volume = true} />{@render suffix(volumeUnit)}</span></label>
       {/if}
     </div>
     {#if showError("volume")}<p class="error">{showError("volume")}</p>{/if}
@@ -205,14 +242,14 @@
       <div class="row metrics">
         <div><p class="caption">Weeks</p><strong>{shown.weeks.length}</strong></div>
         <div><p class="caption">Runs</p><strong>{shown.weeks.reduce((n, w) => n + w.workouts.length, 0)}</strong></div>
-        <div><p class="caption">Peak week</p><strong>{distanceIn(Math.max(0, ...shown.weeks.map(w => w.miles)), units).toFixed(1)}</strong> <small>{unitLabel(units)}</small></div>
+        <div><p class="caption">Peak week</p><strong>{(volumeUnit === "min" ? Math.max(0, ...shown.weeks.map(w => w.volume)) / 60 : distanceIn(Math.max(0, ...shown.weeks.map(w => w.miles)), units)).toFixed(1)}</strong> <small>{volumeUnit}</small></div>
         <div><p class="caption">VDOT</p><strong>{shown.vdot.toFixed(1)}</strong></div>
       </div>
       {#each shown.notices as notice (notice)}<p class="notice warning">{notice}</p>{/each}
       <small class="muted">{shown.checks.passed} of {shown.checks.total} checks pass</small>
       <h3 class="sr-only">Weekly volume</h3>
-      <Bars label={`Weekly volume (${unitLabel(units)})`} values={shown.weeks.map(w => distanceIn(w.miles, units))} unit={unitLabel(units)}
-        ceiling={raceSelected || draft.type === "Base building" ? draft.peakVolume : undefined}
+      <Bars label={`Weekly volume (${volumeUnit})`} values={shown.weeks.map(w => volumeUnit === "min" ? w.volume / 60 : distanceIn(w.miles, units))} unit={volumeUnit}
+        ceiling={raceSelected || draft.type === "Base building" ? Number(draft.peakVolume) || undefined : undefined}
         phases={shown.weeks.map(w => w.phase)} away={shown.weeks.flatMap((w, i) => w.away ? [i] : [])}
         described={shown.weeks.map((w, i) => `Week ${i + 1}, ${shortDate(w.start)}`)} />
       <div class="row legend">
@@ -238,11 +275,17 @@
     {:else}
       <p>The preview builds as soon as the plan has what it needs. Nothing is written to intervals.icu until you create it.</p>
       <ul class="checklist">
-        <li><Icon name={draft.method ? "Check" : "Pending"} />Method: {draft.method}</li>
-        {#if raceSelected}<li><Icon name="Check" />Race distance: {draft.raceDistance.toLowerCase()}</li>
-          <li class={{ needed: !draft.race }}><Icon name={draft.race ? "Check" : "Pending"} />{draft.race ? `Race date: ${displayDate(parseDay(draft.race) ?? today)}` : "Race date — still needed"}</li>{/if}
-        <li class={{ needed: !parseDay(draft.start) }}><Icon name={parseDay(draft.start) ? "Check" : "Pending"} />Start: {parseDay(draft.start) ? displayDate(parseDay(draft.start) ?? today) : "still needed"}</li>
-        <li><Icon name="Check" />Fitness anchor: {anchorText}</li>
+        {#if generator.checklist?.length}
+          {#each generator.checklist as item}
+            <li class={{ needed: !item.done }}><Icon name={item.done ? "Check" : "Pending"} />{item.label}: {item.value ?? `${item.need} — still needed`}</li>
+          {/each}
+        {:else}
+          <li><Icon name={draft.method ? "Check" : "Pending"} />Method: {draft.method}</li>
+          {#if raceSelected}<li><Icon name="Check" />Race distance: {draft.raceDistance.toLowerCase()}</li>
+            <li class={{ needed: !draft.race }}><Icon name={draft.race ? "Check" : "Pending"} />{draft.race ? `Race date: ${displayDate(parseDay(draft.race) ?? today)}` : "Race date — still needed"}</li>{/if}
+          <li class={{ needed: !parseDay(draft.start) }}><Icon name={parseDay(draft.start) ? "Check" : "Pending"} />Start: {parseDay(draft.start) ? displayDate(parseDay(draft.start) ?? today) : "still needed"}</li>
+          <li><Icon name="Check" />Fitness anchor: {anchorText}</li>
+        {/if}
       </ul>
       {#if generator.preview.status === "building"}<p class="muted" role="status">Building preview…</p>
       {:else if generator.preview.status === "error"}<p class="error" role="alert">{generator.preview.error}</p>{/if}
@@ -256,9 +299,9 @@
       </div>
     {/if}
     <div class="row spread actions">
-      <small>{errors.race ?? `“Create and apply” also puts it on ${athlete}'s calendar.`}</small>
-      <div class="row"><button disabled={locked} onclick={() => create(false)}>Create only</button>
-        <button class="primary" disabled={locked} onclick={() => create(true)}>Create and apply</button></div>
+      <small>{generator.blockedReason ?? errors.race ?? `“Create and apply” also puts it on ${athlete}'s calendar.`}</small>
+      <div class="row"><button disabled={locked || !writesAvailable} onclick={() => create(false)}>Create only</button>
+        <button class="primary" disabled={locked || !writesAvailable} onclick={() => create(true)}>Create and apply</button></div>
     </div>
   </section>
 </div>
@@ -282,7 +325,7 @@
       {#if !allDays && replace.replaced.length > 5}<div><button class="ghost" onclick={() => allDays = true}>Show all</button></div>{/if}
     {/if}
     {#if formError}<p class="error" role="alert">{formError}</p>{/if}
-    <div class="row"><button class="primary" onclick={() => handleWrite(() => services.createPlan(true))} disabled={locked}>Apply to {athlete.split(" ")[0]}'s calendar</button>
+    <div class="row"><button class="primary" onclick={() => handleWrite(() => services.createPlan(true))} disabled={locked || !writesAvailable}>Apply to {athlete.split(" ")[0]}'s calendar</button>
       <button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
   </Modal>
 {/if}

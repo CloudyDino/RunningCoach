@@ -476,7 +476,7 @@ F6b completes the F6a owner store's journal mutation and recovery seams:
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
-| `crates/app` | 109 unit + 8 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`) |
+| `crates/app` | 121 unit + 11 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`) |
 | `apps/desktop` | 8 |
 | `crates/wasm-core` | 1 native; 19 Node Wasm; 34 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 39 native-only |
@@ -655,3 +655,19 @@ There is intentionally no storage compatibility with the Kotlin app. The behavio
 corpora and goldens are unchanged; only the new-app stored-state v1 golden drops the removed local
 fields. No C10 anchor/guard compatibility is broadened, and no K3, K5, or post-cutover work is
 included.
+
+### App — Plan builder read state (slice 03 batch 1a, 2026-12-23)
+
+- `GeneratorDefaults.kt`, `GeneratorState.kt` and `GeneratorRequest.kt` become
+  `generator/{defaults,state,request}.rs`: typed `VolumeInput` provenance, touched/prefilled
+  defaults, exact field errors, next-Monday/race/availability defaults and target-neutral DTOs.
+- `SharedGeneratorHolder.kt`'s read-only path becomes `generator/holder.rs`: separate selection,
+  load, draft and preview revisions; stale-result refusal; real `AppSession` read composition with
+  injected seams for 1b applied-plan semantics and 02 effective Form.
+- Preview generation uses the ported domain generator/verifier, `ProjectedHistory`,
+  `TrainingLoad`, race/plan readiness and calendar availability through
+  `generator/projection.rs`. Per-workout loads and fitness/form projection are independent of the
+  schedule publication state.
+- The fixture-only TypeScript holder remains test infrastructure, while production 03 reads are
+  explicitly unavailable until a target bridge is configured. No plan/history import, record
+  codec, Create, Apply, Goal or Realign command is included.

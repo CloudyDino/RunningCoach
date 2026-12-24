@@ -1,5 +1,6 @@
 import { addDays, daysBetween, monthStart, weekStart } from "../dates";
 import type { Day } from "../dates";
+import { unitLabel } from "../format";
 import { affectedBy, FIXTURE_TODAY, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, followsPercent, makePreview, roster } from "./fixtures";
 import { anchorOf, checkRaceResult, convertDraft, draftDefaults, generate, GOAL_MESSAGE, goalValid, HISTORY_WEEKS, validateDraft } from "./generator";
 import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestionsState, timeOffState, weekMiles } from "./projections";
@@ -26,7 +27,7 @@ const today = FIXTURE_TODAY;
 /** One athlete's synthetic data and the state each Kotlin holder keeps for them, which outlives a tab change. */
 interface World {
   data: AthleteState;
-  draft: PlanDraft; preview: GeneratorState["preview"]; previewKey: string; previewRun: number;
+  draft: PlanDraft; draftRevision: number; preview: GeneratorState["preview"]; previewKey: string; previewRun: number;
   month: Day; folder: string; selected: string | null;
   filter: SuggestionFilter; suggestionsPlan: string; analysedAt?: number;
   realign: RealignState;
@@ -62,7 +63,8 @@ export class StubServices implements Services {
   private world(data: AthleteState): World {
     const { units, ceiling } = this.state.preferences;
     const world: World = {
-      data, draft: draftDefaults(data, today, units, ceiling), preview: { status: "waiting" }, previewKey: "", previewRun: 0,
+      data, draft: draftDefaults(data, today, units, ceiling), draftRevision: 0,
+      preview: { status: "waiting" }, previewKey: "", previewRun: 0,
       month: monthStart(today), folder: "", selected: null, filter: "To review", suggestionsPlan: "",
       realign: { open: false }, proposals: new Map(),
     };
@@ -92,7 +94,13 @@ export class StubServices implements Services {
       dashboard: { loading: this.reading, value: dashboardState({ athlete: data, today, percent: this.percent,
         fitness: fixtureFitness(data.spans, this.index), readiness: fixtureReadiness[this.index] }) },
       calendar: calendarState(data, today, world.month, world.folder, world.selected),
-      generator: { draft: world.draft, errors, anchor: anchorOf(world.draft, data), historyWeeks: HISTORY_WEEKS, preview },
+      generator: {
+        draft: world.draft, errors, anchor: anchorOf(world.draft, data), historyWeeks: HISTORY_WEEKS,
+        draftRevision: world.draftRevision, selectionEpoch: this.index,
+        volumeUnit: world.draft.method === "Norwegian Singles" ? "min" : unitLabel(this.state.preferences.units) as "mi" | "km",
+        writesAvailable: true,
+        preview,
+      },
       suggestions: suggestionsState(data, today, world.filter, world.suggestionsPlan, world.analysedAt),
       realign: world.realign,
       timeOff: timeOffState(data.spans, today),
@@ -331,14 +339,25 @@ export class StubServices implements Services {
   }
 
   // BACKEND: SharedGeneratorHolder form input.
-  updateDraft(draft: PlanDraft) {
-    return this.local(world => { world.draft = clone(draft); this.rebuild(world); });
+  updateDraft(edit: Parameters<Services["updateDraft"]>[0]) {
+    return this.local(world => {
+      if (edit.revision !== world.draftRevision || edit.selectionEpoch !== this.index) {
+        throw new Error("The plan draft changed; review the latest form and try again.");
+      }
+      world.draft = clone(edit.draft);
+      world.draftRevision++;
+      this.rebuild(world);
+    });
   }
 
   // BACKEND: SharedGeneratorHolder race-result entry.
   async addRaceResult(result: RaceResult) {
     const checked = checkRaceResult(result, today);
-    await this.local(world => { world.draft = { ...world.draft, raceResult: checked }; this.rebuild(world); });
+    await this.local(world => {
+      world.draft = { ...world.draft, raceResult: checked };
+      world.draftRevision++;
+      this.rebuild(world);
+    });
   }
 
   private readyPreview() {

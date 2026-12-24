@@ -173,7 +173,8 @@ export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
       workouts.push({ id: "race", day: race, title: name, kind: "Race",
         miles: raceMiles[request.raceDistance] ?? 13.1, minutes: 0, notes: request.goal });
     }
-    return { start: first, miles: workouts.reduce((sum, workout) => sum + workout.miles, 0), workouts, phase,
+    const volume = workouts.reduce((sum, workout) => sum + workout.miles, 0);
+    return { start: first, volume: method === "Norwegian Singles" ? volume * 9.5 * 60 : volume, miles: volume, workouts, phase,
       away: spans.some(s => s.kind === "Away" && s.start <= addDays(first, 6) && s.end >= first), down };
   });
   const fitness = weeks.flatMap((week, i) => Array.from({ length: 7 }, (_, j) => ({

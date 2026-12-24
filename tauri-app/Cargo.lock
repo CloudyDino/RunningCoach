@@ -3147,6 +3147,7 @@ dependencies = [
  "runningcoach-data",
  "runningcoach-domain",
  "runningcoach-test-upstream",
+ "serde",
  "serde_json",
  "tokio",
 ]

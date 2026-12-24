@@ -1,0 +1,18 @@
+# type	case	payload
+DEFAULT	start	2026-12-14
+DEFAULT	runs	4
+DEFAULT	unavailable	TUESDAY
+DEFAULT	longDay	SUNDAY
+DEFAULT	limited	2700
+DEFAULT	name	
+DEFAULT	prefill	RUN_PATTERN
+TOUCHED	runs	3
+TOUCHED	unavailable	TUESDAY,THURSDAY
+TOUCHED	longDay	SATURDAY
+ERROR	fields	currentVolume,raceDate,volumeCeiling
+READY	weeks	14
+READY	workouts	56
+READY	start	2026-12-14
+READY	ceiling	40e912b64f93567c
+READY	vdot	4043279934297f77
+READY	name	5K · Mar 2027

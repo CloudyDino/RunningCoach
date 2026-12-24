@@ -37,6 +37,7 @@ pub mod connected_session;
 pub mod dashboard_figures;
 pub mod dashboard_holder;
 pub mod encoded_steps;
+pub mod generator;
 pub mod history_analysis;
 pub mod moved_events;
 pub mod plan_record_analysis;

@@ -1,5 +1,6 @@
 import type {
   AppEvent, AppState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
+  GeneratorState, PlanDraftEdit,
 } from "./types";
 
 export interface SessionSnapshotV1 {
@@ -10,6 +11,11 @@ export interface SessionSnapshotV1 {
 
 export type Unsubscribe = () => void;
 export type RefreshContribution = () => Promise<void>;
+
+export interface PlanReadBridge {
+  updateDraft(edit: PlanDraftEdit): Promise<GeneratorState>;
+  addRaceResult(result: Parameters<Services["addRaceResult"]>[0]): Promise<GeneratorState>;
+}
 
 export interface SessionBridge {
   subscribe(listener: (snapshot: SessionSnapshotV1) => void): Promise<Unsubscribe> | Unsubscribe;
@@ -79,10 +85,12 @@ export class AdapterServices implements Services {
   private start: Promise<void> | undefined;
   private stopping = false;
   private subscriptionEpoch = 0;
+  private latestState: AppState | undefined;
 
   constructor(
     private readonly bridge: SessionBridge,
     private readonly refreshContributions: readonly RefreshContribution[] = [],
+    private readonly plan: PlanReadBridge | undefined = undefined,
   ) {}
 
   subscribe(listener: (event: AppEvent) => void): Unsubscribe {
@@ -144,7 +152,16 @@ export class AdapterServices implements Services {
       this.emit({ type: "failure", failure: new UnavailableError("refresh") });
       return;
     }
+    this.latestState = snapshot.state;
     this.emit({ type: "state", state: snapshot.state });
+  }
+
+  private acceptGenerator(generator: GeneratorState) {
+    const state = this.latestState;
+    if (!state) throw new UnavailableError("updateDraft");
+    const next = { ...state, generator };
+    this.latestState = next;
+    this.emit({ type: "state", state: next });
   }
 
   async refresh() {
@@ -196,8 +213,16 @@ export class AdapterServices implements Services {
   saveSpan = (..._args: Parameters<Services["saveSpan"]>): ReturnType<Services["saveSpan"]> => this.unavailablePromise("saveSpan");
   deleteSpan = (..._args: Parameters<Services["deleteSpan"]>): ReturnType<Services["deleteSpan"]> => this.unavailablePromise("deleteSpan");
   resolveSpan = (..._args: Parameters<Services["resolveSpan"]>): ReturnType<Services["resolveSpan"]> => this.unavailablePromise("resolveSpan");
-  updateDraft = (..._args: Parameters<Services["updateDraft"]>): ReturnType<Services["updateDraft"]> => this.unavailablePromise("updateDraft");
-  addRaceResult = (..._args: Parameters<Services["addRaceResult"]>): ReturnType<Services["addRaceResult"]> => this.unavailablePromise("addRaceResult");
+  updateDraft = async (...args: Parameters<Services["updateDraft"]>): ReturnType<Services["updateDraft"]> => {
+    if (!this.plan) return this.unavailablePromise("updateDraft");
+    try { this.acceptGenerator(await this.plan.updateDraft(args[0])); }
+    catch (error) { throw scrubError(error, "updateDraft"); }
+  };
+  addRaceResult = async (...args: Parameters<Services["addRaceResult"]>): ReturnType<Services["addRaceResult"]> => {
+    if (!this.plan) return this.unavailablePromise("addRaceResult");
+    try { this.acceptGenerator(await this.plan.addRaceResult(args[0])); }
+    catch (error) { throw scrubError(error, "addRaceResult"); }
+  };
   reviewReplace = (..._args: Parameters<Services["reviewReplace"]>): ReturnType<Services["reviewReplace"]> => this.unavailablePromise("reviewReplace");
   createPlan = (..._args: Parameters<Services["createPlan"]>): ReturnType<Services["createPlan"]> => this.unavailablePromise("createPlan");
   updateGoal = (..._args: Parameters<Services["updateGoal"]>): ReturnType<Services["updateGoal"]> => this.unavailablePromise("updateGoal");

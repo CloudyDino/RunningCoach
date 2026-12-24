@@ -120,14 +120,17 @@ export interface PlanRequest {
   downWeeks: number[]; hardEfforts: string[]; raceResult?: RaceResult;
   postRaceDate?: Day;
 }
-export interface PlanWeek { start: Day; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
+export interface PlanWeek { start: Day; volume: number; miles: number; workouts: Workout[]; phase: string; away: boolean; down: boolean }
 export interface PlanPreview { request: PlanRequest; name: string; weeks: PlanWeek[]; fitness: FitnessState }
 export interface Plan extends PlanPreview { id: string; unknownMethod?: boolean }
 /** The New plan form as typed, volumes in the display units (Kotlin GeneratorState's inputs). */
 export interface PlanDraft {
   name: string; type: PlanType; method: Method; start: string; race: string; raceDistance: string; goal: string;
-  weeks: number; runs: number; days: number[]; longDay: number; startVolume: number; peakVolume: number;
-  downEvery: number; hardEfforts: string[]; raceResult?: RaceResult; postRaceDate: string;
+  weeks: string; runs: number; days: number[]; longDay: number; startVolume: string; peakVolume: string;
+  downEvery: number | null; hardEfforts: string[]; raceResult?: RaceResult; postRaceDate: string;
+  /** Rust holder revision carried with each draft edit. */
+  revision?: number;
+  selectionEpoch?: number;
 }
 export type PlanField = "start" | "race" | "runs" | "longDay" | "goal" | "volume" | "anchor" | "weeks";
 /** A generated plan with what Kotlin's preview shows beside it: its VDOT, notices, checks and each workout's load. */
@@ -139,10 +142,28 @@ export interface PlanReceipt { applied: boolean; written: number; removedFrom?: 
 export interface GeneratorState {
   draft: PlanDraft; errors: Partial<Record<PlanField, string>>;
   /** The fitness anchor: a race result, a hard effort, or the athlete's easy runs, with its VDOT. */
-  anchor: { source: "race" | "effort" | "easy" | "none"; vdot?: number; typicalEasyPace?: number };
+  anchor: {
+    source: "race" | "effort" | "easy" | "none"; vdot?: number; typicalEasyPace?: number;
+    projected?: boolean; label?: string;
+  };
   /** How many weeks of history the generator reads. */
   historyWeeks: number;
+  draftRevision: number;
+  selectionEpoch: number;
+  loading?: boolean;
+  checklist?: { label: string; value?: string; need: string; done: boolean }[];
+  blockedReason?: string;
+  calendarNote?: string;
+  /** The method's volume display unit; Singles is minutes while Daniels follows preferences. */
+  volumeUnit: "mi" | "km" | "min";
+  /** Read-only batch 1a never enables mutating plan routes. Fixture scenarios opt in. */
+  writesAvailable?: boolean;
   preview: { status: "waiting" | "building" | "ready" | "error"; value?: GeneratorPreview; error?: string };
+}
+export interface PlanDraftEdit {
+  revision: number;
+  selectionEpoch: number;
+  draft: PlanDraft;
 }
 /** Kotlin ReplaceRead: what Create and apply adds and replaces. */
 export interface ReplaceReview { name: string; added: number; first?: Day; last?: Day; replaced: Workout[]; appliedName?: string }
@@ -236,7 +257,7 @@ export interface Services {
   deleteSpan(id: string): Promise<void>;
   resolveSpan(id: string, end: Day): Promise<void>;
 
-  updateDraft(draft: PlanDraft): Promise<void>;
+  updateDraft(edit: PlanDraftEdit): Promise<void>;
   addRaceResult(result: RaceResult): Promise<void>;
   reviewReplace(): Promise<ReplaceReview>;
   createPlan(apply: boolean): Promise<PlanReceipt>;

@@ -114,3 +114,23 @@ missed/to-go and `today` semantics from `DashboardFiguresTest`. The app integrat
 real client and native transport through F5b and checks the oracle's selected-athlete 12-week and
 wellness windows, owner-library scope, widened event range, stale selection token and zero writes.
 Kotlin sources and existing parity fixtures remain unchanged at oracle `38fc347a`.
+
+## 2026-12-23 — Slice 03 plan-builder read corpus
+
+From `tauri-app`, regenerate batch 1a behavior with:
+
+```bash
+RC_ORACLE_REPO=/path/to/oracle scripts/parity/regenerate-generator-fixtures.sh
+```
+
+The script injects `scripts/parity/GeneratorFixtureExporter.kt`, runs one exporter test twice and
+requires byte-identical output. `crates/app/tests/fixtures/generator/generator-corpus.tsv` covers
+next-Monday defaults, weekday availability, touched fields, exact request error keys, generated
+weeks/workouts and raw ceiling/VDOT bits. `.source-revision` pins the oracle `HEAD:src`.
+
+```bash
+cargo test -p runningcoach-app --test generator_parity
+```
+
+The corpus is read-only. It intentionally excludes plan/history imports, the 1b codec and every
+Create, Apply, Goal and Realign path.
