@@ -1,0 +1,56 @@
+import type { Services } from "./types";
+
+export type SliceId = "00" | "01" | "02" | "03" | "04" | "05" | "06" | "07";
+
+/** Every public member has exactly one implementation owner. */
+export const ownership = {
+  subscribe: "00",
+  refresh: "00",
+  recover: "00",
+  signIn: "01",
+  logOut: "01",
+  replaceKey: "01",
+  selectAthlete: "01",
+  lookupAthlete: "01",
+  addAthlete: "01",
+  removeAthlete: "01",
+  updateDraft: "03",
+  addRaceResult: "03",
+  reviewReplace: "03",
+  createPlan: "03",
+  updateGoal: "03",
+  openRealign: "03",
+  closeRealign: "03",
+  previewRealign: "03",
+  realign: "03",
+  showMonth: "04",
+  selectFolder: "04",
+  selectEntry: "04",
+  checkMove: "05",
+  moveWorkout: "05",
+  checkDelete: "05",
+  deleteWorkout: "05",
+  saveSpan: "05",
+  deleteSpan: "05",
+  resolveSpan: "05",
+  setFilter: "06",
+  selectSuggestionsPlan: "06",
+  analyse: "06",
+  reviewSuggestion: "06",
+  decideSuggestion: "06",
+  applyAway: "06",
+  setThreshold: "06",
+  setPreferences: "07",
+} as const satisfies Record<keyof Services, SliceId>;
+
+export const ownerMembers = {
+  "00": ["subscribe", "refresh", "recover"],
+  "01": ["signIn", "logOut", "replaceKey", "selectAthlete", "lookupAthlete", "addAthlete", "removeAthlete"],
+  "02": [],
+  "03": ["updateDraft", "addRaceResult", "reviewReplace", "createPlan", "updateGoal",
+    "openRealign", "closeRealign", "previewRealign", "realign"],
+  "04": ["showMonth", "selectFolder", "selectEntry"],
+  "05": ["checkMove", "moveWorkout", "checkDelete", "deleteWorkout", "saveSpan", "deleteSpan", "resolveSpan"],
+  "06": ["setFilter", "selectSuggestionsPlan", "analyse", "reviewSuggestion", "decideSuggestion", "applyAway", "setThreshold"],
+  "07": ["setPreferences"],
+} as const satisfies Record<SliceId, readonly (keyof Services)[]>;

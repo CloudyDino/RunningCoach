@@ -1,0 +1,215 @@
+import type {
+  AppEvent, AppState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
+} from "./types";
+
+export interface SessionSnapshotV1 {
+  generation: number;
+  revision: number;
+  state?: AppState;
+}
+
+export type Unsubscribe = () => void;
+export type RefreshContribution = () => Promise<void>;
+
+export interface SessionBridge {
+  subscribe(listener: (snapshot: SessionSnapshotV1) => void): Promise<Unsubscribe> | Unsubscribe;
+  snapshot(): Promise<SessionSnapshotV1>;
+  recover(request: RecoverRequest): Promise<void>;
+}
+
+export class AdapterError extends Error implements ServiceFailure {
+  constructor(
+    readonly code: ServiceErrorCode,
+    readonly member: keyof Services,
+    message: string,
+  ) {
+    super(message);
+    this.name = code === "UNAVAILABLE" ? "Unavailable" : "ServiceError";
+  }
+}
+
+export class UnavailableError extends AdapterError implements Unavailable {
+  declare readonly code: "UNAVAILABLE";
+
+  constructor(member: keyof Services) {
+    super("UNAVAILABLE", member, `${member} is not available yet.`);
+  }
+}
+
+const failureMessages: Partial<Record<ServiceErrorCode, string>> = {
+  CANCELLED: "The request was cancelled.",
+  REJECTED: "RunningCoach could not complete that request.",
+  SESSION_CLOSED: "This session is no longer active. Refresh and try again.",
+  SERVICE_ERROR: "RunningCoach could not complete that request. Try again.",
+};
+
+/** Do not expose native/Wasm exceptions, URLs, credentials or backend internals to the UI. */
+export function scrubError(error: unknown, member: keyof Services): AdapterError {
+  if (error instanceof AdapterError) return error;
+  const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+    ? error.code
+    : undefined;
+  if (code === "UNAVAILABLE" || code === "UNSUPPORTED") return new UnavailableError(member);
+  const safeCode: ServiceErrorCode = code === "CANCELLED" ? "CANCELLED"
+    : code === "REJECTED" || code === "INVALID_INPUT" ? "REJECTED"
+      : code === "SESSION_CLOSED" || code === "STALE_SESSION" ? "SESSION_CLOSED"
+        : "SERVICE_ERROR";
+  return new AdapterError(safeCode, member, failureMessages[safeCode]!);
+}
+
+function readSnapshot(value: SessionSnapshotV1): SessionSnapshotV1 {
+  if (!value || typeof value !== "object"
+    || !Number.isSafeInteger(value.generation) || value.generation < 0
+    || !Number.isSafeInteger(value.revision) || value.revision < 0
+    || (value.state !== undefined && (!value.state || typeof value.state !== "object"))) {
+    throw new AdapterError("SERVICE_ERROR", "subscribe", failureMessages.SERVICE_ERROR!);
+  }
+  return value;
+}
+
+/**
+ * F4's target-neutral state adapter. Platform entry points supply only the narrow bridge;
+ * all non-F4 members remain unavailable until their owning slice registers them.
+ */
+export class AdapterServices implements Services {
+  private listeners = new Set<(event: AppEvent) => void>();
+  private stopBridge: Unsubscribe | undefined;
+  private generation = -1;
+  private revision = -1;
+  private start: Promise<void> | undefined;
+  private stopping = false;
+  private subscriptionEpoch = 0;
+
+  constructor(
+    private readonly bridge: SessionBridge,
+    private readonly refreshContributions: readonly RefreshContribution[] = [],
+  ) {}
+
+  subscribe(listener: (event: AppEvent) => void): Unsubscribe {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) void this.startBridge();
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) this.stop();
+    };
+  }
+
+  private async startBridge() {
+    if (this.start) return this.start;
+    this.stopping = false;
+    const epoch = ++this.subscriptionEpoch;
+    this.generation = -1;
+    this.revision = -1;
+    this.start = (async () => {
+      try {
+        // Installation must complete before the snapshot so an event cannot be missed in between.
+        const stop = await this.bridge.subscribe(snapshot => this.accept(snapshot));
+        if (this.stopping || this.listeners.size === 0 || epoch !== this.subscriptionEpoch) {
+          stop();
+          return;
+        }
+        this.stopBridge = stop;
+        this.accept(await this.bridge.snapshot());
+      } catch (error) {
+        this.emit({ type: "failure", failure: scrubError(error, "subscribe") });
+      }
+    })();
+    await this.start;
+  }
+
+  private stop() {
+    this.stopping = true;
+    this.subscriptionEpoch++;
+    this.stopBridge?.();
+    this.stopBridge = undefined;
+    this.start = undefined;
+  }
+
+  private emit(event: AppEvent) {
+    for (const listener of [...this.listeners]) listener(event);
+  }
+
+  private accept(value: SessionSnapshotV1) {
+    let snapshot: SessionSnapshotV1;
+    try { snapshot = readSnapshot(value); }
+    catch (error) { this.emit({ type: "failure", failure: scrubError(error, "subscribe") }); return; }
+    if (snapshot.generation < this.generation) return;
+    if (snapshot.generation === this.generation && snapshot.revision <= this.revision) return;
+    this.generation = snapshot.generation;
+    this.revision = snapshot.revision;
+    if (!snapshot.state) {
+      this.emit({ type: "failure", failure: new UnavailableError("refresh") });
+      return;
+    }
+    this.emit({ type: "state", state: snapshot.state });
+  }
+
+  async refresh() {
+    this.emit({ type: "loading" });
+    try {
+      if (this.start) await this.start;
+      await Promise.all(this.refreshContributions.map(load => load()));
+      this.accept(await this.bridge.snapshot());
+    } catch (error) {
+      throw scrubError(error, "refresh");
+    }
+  }
+
+  async recover(request: RecoverRequest) {
+    if (!request.pendingId.trim()) {
+      throw new AdapterError("REJECTED", "recover", "The pending write could not be identified.");
+    }
+    if (request.action !== "check" && !request.attestation) {
+      throw new AdapterError("REJECTED", "recover", "Confirm the recovery warning before continuing.");
+    }
+    try { await this.bridge.recover({ ...request }); }
+    catch (error) { throw scrubError(error, "recover"); }
+  }
+
+  private unavailablePromise(member: keyof Services): Promise<never> {
+    // The attached handler keeps fire-and-forget view calls from becoming unhandled rejections.
+    const error = new UnavailableError(member);
+    this.emit({ type: "failure", failure: error });
+    const rejected = Promise.reject(error);
+    void rejected.catch(() => {});
+    return rejected;
+  }
+
+  signIn = (..._args: Parameters<Services["signIn"]>): ReturnType<Services["signIn"]> => this.unavailablePromise("signIn");
+  logOut = (..._args: Parameters<Services["logOut"]>): ReturnType<Services["logOut"]> => this.unavailablePromise("logOut");
+  replaceKey = (..._args: Parameters<Services["replaceKey"]>): ReturnType<Services["replaceKey"]> => this.unavailablePromise("replaceKey");
+  selectAthlete = (..._args: Parameters<Services["selectAthlete"]>): ReturnType<Services["selectAthlete"]> => this.unavailablePromise("selectAthlete");
+  lookupAthlete = (..._args: Parameters<Services["lookupAthlete"]>): ReturnType<Services["lookupAthlete"]> => this.unavailablePromise("lookupAthlete");
+  addAthlete = (..._args: Parameters<Services["addAthlete"]>): ReturnType<Services["addAthlete"]> => this.unavailablePromise("addAthlete");
+  removeAthlete = (..._args: Parameters<Services["removeAthlete"]>): ReturnType<Services["removeAthlete"]> => this.unavailablePromise("removeAthlete");
+  setPreferences = (..._args: Parameters<Services["setPreferences"]>): ReturnType<Services["setPreferences"]> => this.unavailablePromise("setPreferences");
+  showMonth = (..._args: Parameters<Services["showMonth"]>): ReturnType<Services["showMonth"]> => this.unavailablePromise("showMonth");
+  selectFolder = (..._args: Parameters<Services["selectFolder"]>): ReturnType<Services["selectFolder"]> => this.unavailablePromise("selectFolder");
+  selectEntry = (..._args: Parameters<Services["selectEntry"]>): ReturnType<Services["selectEntry"]> => this.unavailablePromise("selectEntry");
+  checkMove = (..._args: Parameters<Services["checkMove"]>): ReturnType<Services["checkMove"]> => this.unavailablePromise("checkMove");
+  moveWorkout = (..._args: Parameters<Services["moveWorkout"]>): ReturnType<Services["moveWorkout"]> => this.unavailablePromise("moveWorkout");
+  checkDelete = (..._args: Parameters<Services["checkDelete"]>): ReturnType<Services["checkDelete"]> => this.unavailablePromise("checkDelete");
+  deleteWorkout = (..._args: Parameters<Services["deleteWorkout"]>): ReturnType<Services["deleteWorkout"]> => this.unavailablePromise("deleteWorkout");
+  saveSpan = (..._args: Parameters<Services["saveSpan"]>): ReturnType<Services["saveSpan"]> => this.unavailablePromise("saveSpan");
+  deleteSpan = (..._args: Parameters<Services["deleteSpan"]>): ReturnType<Services["deleteSpan"]> => this.unavailablePromise("deleteSpan");
+  resolveSpan = (..._args: Parameters<Services["resolveSpan"]>): ReturnType<Services["resolveSpan"]> => this.unavailablePromise("resolveSpan");
+  updateDraft = (..._args: Parameters<Services["updateDraft"]>): ReturnType<Services["updateDraft"]> => this.unavailablePromise("updateDraft");
+  addRaceResult = (..._args: Parameters<Services["addRaceResult"]>): ReturnType<Services["addRaceResult"]> => this.unavailablePromise("addRaceResult");
+  reviewReplace = (..._args: Parameters<Services["reviewReplace"]>): ReturnType<Services["reviewReplace"]> => this.unavailablePromise("reviewReplace");
+  createPlan = (..._args: Parameters<Services["createPlan"]>): ReturnType<Services["createPlan"]> => this.unavailablePromise("createPlan");
+  updateGoal = (..._args: Parameters<Services["updateGoal"]>): ReturnType<Services["updateGoal"]> => this.unavailablePromise("updateGoal");
+  openRealign = (..._args: Parameters<Services["openRealign"]>): ReturnType<Services["openRealign"]> => this.unavailablePromise("openRealign");
+  closeRealign = (..._args: Parameters<Services["closeRealign"]>): ReturnType<Services["closeRealign"]> => this.unavailablePromise("closeRealign");
+  previewRealign = (..._args: Parameters<Services["previewRealign"]>): ReturnType<Services["previewRealign"]> => this.unavailablePromise("previewRealign");
+  realign = (..._args: Parameters<Services["realign"]>): ReturnType<Services["realign"]> => this.unavailablePromise("realign");
+  setFilter = (..._args: Parameters<Services["setFilter"]>): ReturnType<Services["setFilter"]> => this.unavailablePromise("setFilter");
+  selectSuggestionsPlan = (..._args: Parameters<Services["selectSuggestionsPlan"]>): ReturnType<Services["selectSuggestionsPlan"]> => this.unavailablePromise("selectSuggestionsPlan");
+  analyse = (..._args: Parameters<Services["analyse"]>): ReturnType<Services["analyse"]> => this.unavailablePromise("analyse");
+  reviewSuggestion = (..._args: Parameters<Services["reviewSuggestion"]>): ReturnType<Services["reviewSuggestion"]> => this.unavailablePromise("reviewSuggestion");
+  decideSuggestion = (..._args: Parameters<Services["decideSuggestion"]>): ReturnType<Services["decideSuggestion"]> => this.unavailablePromise("decideSuggestion");
+  applyAway = (..._args: Parameters<Services["applyAway"]>): ReturnType<Services["applyAway"]> => this.unavailablePromise("applyAway");
+  setThreshold = (..._args: Parameters<Services["setThreshold"]>): ReturnType<Services["setThreshold"]> => this.unavailablePromise("setThreshold");
+}

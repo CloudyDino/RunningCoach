@@ -1,0 +1,95 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  AdapterServices, type SessionBridge, type SessionSnapshotV1, UnavailableError,
+} from "../../packages/ui/src/services/adapter";
+import type { AppEvent as EventType, AppState as StateType } from "../../packages/ui/src/services/types";
+
+const state = (name = "state") => ({ marker: name } as unknown as StateType);
+const snapshot = (generation: number, revision: number, name = `${generation}:${revision}`): SessionSnapshotV1 =>
+  ({ generation, revision, state: state(name) });
+
+describe("Services adapter", () => {
+  it("subscribes before its initial snapshot and disposes synchronously", async () => {
+    const order: string[] = [];
+    let disposed = 0;
+    let snapshotReady!: (value: SessionSnapshotV1) => void;
+    const bridge: SessionBridge = {
+      subscribe() {
+        order.push("subscribe");
+        return () => { disposed++; };
+      },
+      snapshot() {
+        order.push("snapshot");
+        return new Promise(resolve => { snapshotReady = resolve; });
+      },
+      recover() { return Promise.resolve(); },
+    };
+    const services = new AdapterServices(bridge);
+    const events: EventType[] = [];
+    const unsubscribe = services.subscribe(event => events.push(event));
+    await viWaitFor(() => expect(order).toEqual(["subscribe", "snapshot"]));
+    snapshotReady(snapshot(1, 1));
+    await viWaitFor(() => expect(events.some(event => event.type === "state")).toBe(true));
+    unsubscribe();
+    unsubscribe();
+    expect(disposed).toBe(1);
+  });
+
+  it("merges events only by monotonic generation and revision", async () => {
+    let listener!: (value: SessionSnapshotV1) => void;
+    const bridge: SessionBridge = {
+      subscribe(next) { listener = next; return () => {}; },
+      snapshot: async () => snapshot(3, 4, "initial"),
+      recover() { return Promise.resolve(); },
+    };
+    const names: string[] = [];
+    const services = new AdapterServices(bridge);
+    services.subscribe(event => {
+      if (event.type === "state") names.push((event.state as unknown as { marker: string }).marker);
+    });
+    await viWaitFor(() => expect(names).toEqual(["initial"]));
+    listener(snapshot(3, 4, "duplicate"));
+    listener(snapshot(2, 99, "old-generation"));
+    listener(snapshot(3, 3, "old-revision"));
+    listener(snapshot(3, 5, "new-revision"));
+    listener(snapshot(4, 0, "new-session"));
+    expect(names).toEqual(["initial", "new-revision", "new-session"]);
+  });
+
+  it("publishes typed unavailable state without falling through", async () => {
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => snapshot(0, 0),
+      recover: async () => { throw new Error("must not be reached"); },
+    };
+    const services = new AdapterServices(bridge);
+    const events: EventType[] = [];
+    services.subscribe(event => events.push(event));
+    await expect(services.showMonth("2026-12-01")).rejects.toMatchObject({
+      name: "Unavailable", code: "UNAVAILABLE", member: "showMonth",
+    });
+    expect(events).toContainEqual({
+      type: "failure",
+      failure: expect.objectContaining({ code: "UNAVAILABLE", member: "showMonth" }),
+    });
+  });
+
+  it("scrubs bridge failures and validates exact recovery IDs and attestations", async () => {
+    const secret = "https://intervals.icu?token=secret";
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => snapshot(0, 0),
+      recover: async () => { throw { code: "INTERNAL", message: secret }; },
+    };
+    const services = new AdapterServices(bridge);
+    await expect(services.recover({ pendingId: "", action: "check" })).rejects.toThrow("could not be identified");
+    await expect(services.recover({ pendingId: "exact", action: "release" })).rejects.toThrow("Confirm");
+    const failure = await services.recover({ pendingId: "exact", action: "check" }).catch(error => error);
+    expect(failure.message).not.toContain(secret);
+    await expect(services.setPreferences({ ceiling: 1 })).rejects.toBeInstanceOf(UnavailableError);
+  });
+});
+
+async function viWaitFor(assertion: () => void) {
+  await vi.waitFor(assertion);
+}

@@ -87,18 +87,18 @@ describe("synthetic services", () => {
     await expect(w.service.decideSuggestion("info", true)).rejects.toThrow("information only");
   });
 
-  it("keeps locked and pending writes from mutating the calendar until released", async () => {
+  it("keeps locked writes blocked and recovers pending writes by exact id", async () => {
     const locked = world("locked");
     const id = locked.current.athlete.workouts[0].id;
     await expect(locked.service.deleteWorkout(id)).rejects.toThrow("earlier request");
-    await locked.service.releaseLock();
-    await locked.service.deleteWorkout(id);
-    expect(locked.current.athlete.workouts.some(w => w.id === id)).toBe(false);
+    expect(locked.current.lock).not.toBeNull();
     const pending = world("pending");
     await expect(pending.service.deleteWorkout(id)).rejects.toThrow("pending write");
-    await pending.service.recover("Calendar", "check");
+    await pending.service.recover({ pendingId: "calendar-pending", action: "check" });
     expect(pending.current.athlete.recovery).toHaveLength(3);
-    await pending.service.recover("Calendar", "release");
+    await pending.service.recover({
+      pendingId: "calendar-pending", action: "release", attestation: { confirmed: true },
+    });
     await pending.service.deleteWorkout(id);
     expect(pending.current.athlete.workouts.some(w => w.id === id)).toBe(false);
   });

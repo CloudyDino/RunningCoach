@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-weeks"
+description = "Enables the plan_weeks command without any pre-configured scope."
+commands.allow = ["plan_weeks"]
+
+[[permission]]
+identifier = "deny-plan-weeks"
+description = "Denies the plan_weeks command without any pre-configured scope."
+commands.deny = ["plan_weeks"]

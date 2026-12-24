@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-format-pace"
+description = "Enables the format_pace command without any pre-configured scope."
+commands.allow = ["format_pace"]
+
+[[permission]]
+identifier = "deny-format-pace"
+description = "Denies the format_pace command without any pre-configured scope."
+commands.deny = ["format_pace"]

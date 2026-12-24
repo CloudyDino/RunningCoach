@@ -14,7 +14,16 @@ use runningcoach_domain::{
 };
 use serde::Serialize;
 use std::fmt;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
+
+#[cfg(test)]
+mod registered_commands;
+pub mod runtime;
+
+use runtime::{
+    ApplicationRuntime, CommandErrorV1, RecoverRequestV1, RecoveryActionV1, RecoveryReceiptV1,
+    SessionSnapshotV1, SESSION_STATE_EVENT,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PaceBandDto {
@@ -136,6 +145,35 @@ fn format_duration(total_sec: i64) -> String {
     time_format::format_duration(total_sec)
 }
 
+/// The sanitized state of the current connection, including a monotonic snapshot revision.
+#[tauri::command]
+fn session_snapshot(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+) -> Result<SessionSnapshotV1, CommandErrorV1> {
+    Ok(runtime.snapshot())
+}
+
+/// Resolve a stored pending operation server-side, then dispatch its registered recovery handler.
+#[tauri::command(rename_all = "camelCase")]
+async fn recover(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    pending_id: String,
+    action: RecoveryActionV1,
+    attestation: Option<runtime::RecoveryAttestationV1>,
+) -> Result<RecoveryReceiptV1, CommandErrorV1> {
+    runtime
+        .recover(RecoverRequestV1 {
+            pending_id,
+            action,
+            attestation,
+        })
+        .await
+}
+
+fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -143,10 +181,20 @@ pub fn run() {
             // Tauri resolves this from the desktop bundle identifier
             // (`com.cloudydino.runningcoach`) in Rust; no frontend path is accepted.
             let config_dir = app.path().app_config_dir()?;
-            app.manage(DesktopCredentialPorts::new(
+            let ports = DesktopCredentialPorts::new(
                 DesktopPreferencesAccess::from_app_config_dir(config_dir),
                 KeyringSecretStore::new(),
-            ));
+            );
+            let transport = runningcoach_data::native_transport::NativeTransport::new();
+            let runtime =
+                tauri::async_runtime::block_on(ApplicationRuntime::from_desktop(ports, transport));
+            runtime.install_publisher({
+                let app = app.handle().clone();
+                move |snapshot| {
+                    let _ = app.emit_to("main", SESSION_STATE_EVENT, snapshot);
+                }
+            });
+            app.manage(runtime);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -157,14 +205,18 @@ pub fn run() {
             race_distance_band,
             plan_weeks,
             format_pace,
-            format_duration
+            format_duration,
+            session_snapshot,
+            recover,
         ])
-        .run(tauri::generate_context!())
+        .run(application_context())
         .expect("error while running tauri application");
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+
     use super::*;
 
     #[test]
@@ -194,5 +246,82 @@ mod tests {
         let dto = race_evaluation::zones(40.0).expect("valid VDOT");
         assert!(!dto.e.fast_display.ends_with(":60"));
         assert!(!dto.e.slow_display.ends_with(":60"));
+    }
+
+    #[test]
+    fn registered_commands_build_permissions_and_main_capability_stay_aligned() {
+        let handler_source = include_str!("lib.rs");
+        let build_source = include_str!("../build.rs");
+        assert!(build_source
+            .contains("tauri_build::AppManifest::new().commands(registered_commands::COMMANDS)"));
+        let capability: Value =
+            serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let manifest: Value =
+            serde_json::from_str(include_str!("../gen/schemas/acl-manifests.json")).unwrap();
+        let permissions = manifest["__app-acl__"]["permissions"].as_object().unwrap();
+
+        assert_eq!(json!(["main"]), capability["windows"]);
+        assert!(capability.get("remote").is_none());
+        assert_eq!(json!(["main"]), config["app"]["security"]["capabilities"]);
+        assert_eq!(json!("main"), config["app"]["windows"][0]["label"]);
+        let capability_permissions = capability["permissions"].as_array().unwrap();
+        for command in registered_commands::COMMANDS {
+            assert!(
+                handler_source.contains(&format!("{command},")),
+                "{command} is not registered with generate_handler"
+            );
+            let permission = format!("allow-{}", command.replace('_', "-"));
+            assert!(
+                capability_permissions.contains(&json!(permission)),
+                "{command} is not explicitly allowed for the main window"
+            );
+            assert_eq!(
+                json!([command]),
+                permissions[&permission]["commands"]["allow"]
+            );
+        }
+        assert!(capability_permissions.contains(&json!("core:event:allow-listen")));
+        assert!(capability_permissions.contains(&json!("core:event:allow-unlisten")));
+        assert!(!capability_permissions.contains(&json!("core:event:allow-emit")));
+        assert!(!capability_permissions.contains(&json!("core:event:allow-emit-to")));
+    }
+
+    #[test]
+    fn acl_denies_the_session_snapshot_to_an_unprivileged_window() {
+        let app = tauri::test::mock_builder()
+            .manage(ApplicationRuntime::disconnected())
+            .invoke_handler(tauri::generate_handler![session_snapshot, recover])
+            .build(application_context())
+            .expect("test app");
+        let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let unprivileged =
+            tauri::WebviewWindowBuilder::new(&app, "unprivileged", Default::default())
+                .build()
+                .unwrap();
+        let invoke = || tauri::webview::InvokeRequest {
+            cmd: "session_snapshot".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: tauri::ipc::InvokeBody::default(),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        };
+
+        let allowed = tauri::test::get_ipc_response(&main, invoke()).expect("main may snapshot");
+        assert_eq!(
+            "disconnected",
+            allowed.deserialize::<Value>().unwrap()["availability"]
+        );
+        let denied = tauri::test::get_ipc_response(&unprivileged, invoke())
+            .expect_err("an unprivileged window must be denied");
+        let message = denied.to_string();
+        assert!(
+            message.contains("not allowed") || message.contains("denied"),
+            "unexpected ACL response: {message}"
+        );
     }
 }

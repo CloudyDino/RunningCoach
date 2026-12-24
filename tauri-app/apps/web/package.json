@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "wasm:dev": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --dev",
-    "wasm:build": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/src/wasm --release",
+    "wasm:dev": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/public/wasm --dev",
+    "wasm:build": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/public/wasm --release",
     "dev": "vite",
     "build": "vite build",
+    "build:fixtures": "vite build --mode fixtures --outDir dist-test",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "preview:fixtures": "vite preview --outDir dist-test"
   },
   "dependencies": { "@runningcoach/ui": "0.1.0" },
   "devDependencies": {

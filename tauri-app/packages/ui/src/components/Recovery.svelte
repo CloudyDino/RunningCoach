@@ -9,7 +9,11 @@
     result = "";
     error = "";
     try {
-      await services.recover(recovery.kind, action);
+      await services.recover({
+        pendingId: recovery.pendingId,
+        action,
+        attestation: action === "release" ? { confirmed: true } : undefined,
+      });
       if (action === "check") result = "Check this athlete's calendar. The earlier request could still arrive after release.";
     } catch (e) { error = (e as Error).message; }
     finally { checking = false; }

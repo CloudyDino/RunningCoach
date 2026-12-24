@@ -31,9 +31,9 @@ export default defineConfig({
     },
   ],
   webServer: [
-    { command: `npm run preview -w runningcoach-web -- --host 127.0.0.1 --port ${webPort} --strictPort`,
+    { command: `npm run build:fixtures -w runningcoach-web && npm run preview:fixtures -w runningcoach-web -- --host 127.0.0.1 --port ${webPort} --strictPort`,
       url: WEB_URL, reuseExistingServer: !process.env.CI },
-    { command: `npm run preview -w runningcoach-desktop -- --host 127.0.0.1 --port ${desktopPort} --strictPort`,
+    { command: `npm run build:fixtures -w runningcoach-desktop && npm run preview:fixtures -w runningcoach-desktop -- --host 127.0.0.1 --port ${desktopPort} --strictPort`,
       url: DESKTOP_URL, reuseExistingServer: !process.env.CI },
   ],
 });

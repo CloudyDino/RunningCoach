@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-race-distance-band"
+description = "Enables the race_distance_band command without any pre-configured scope."
+commands.allow = ["race_distance_band"]
+
+[[permission]]
+identifier = "deny-race-distance-band"
+description = "Denies the race_distance_band command without any pre-configured scope."
+commands.deny = ["race_distance_band"]
