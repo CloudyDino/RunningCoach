@@ -160,3 +160,10 @@ Screenshot captures include `dark-1440-calendar-drawer`, `dark-960-calendar-over
 `light-1440-calendar-offtarget`, duration, availability and the Svelte-only dark phone agenda.
 Slice 10 must run `capture.mjs` with the complete Kotlin screenshot directory and retain the
 comparison output; this checkout only contains the two older Calendar documentation images.
+
+**Coverage owed by 05.** 04 C removed four Playwright journeys that exercised stub writes, because
+the read-only screen no longer offers those actions. 05 C–E must restore equivalent journeys
+against the real routes (not stubs): "calendar swaps, deletes and restores a workout; navigates to
+today" (restore the month/Today navigation part is already in `calendar-read.spec.ts`), "calendar
+moves and deletes a loose workout and saves a time-off span from a day", "desktop pointer drags a
+workout and marks a time-off range" and "phone agenda lifts a workout only after a touch hold".
