@@ -116,6 +116,7 @@ pub struct SignInState<S> {
     pub oauth: bool,
     pub oauth_connecting: bool,
     pub oauth_revoke_warning: Option<String>,
+    pub remember_credentials: bool,
     pub error: Option<AuthError>,
     pub key_error: Option<AuthError>,
     pub key_replaced: bool,
@@ -135,6 +136,7 @@ impl<S> Clone for SignInState<S> {
             oauth: self.oauth,
             oauth_connecting: self.oauth_connecting,
             oauth_revoke_warning: self.oauth_revoke_warning.clone(),
+            remember_credentials: self.remember_credentials,
             error: self.error.clone(),
             key_error: self.key_error.clone(),
             key_replaced: self.key_replaced,
@@ -156,6 +158,7 @@ impl<S> Default for SignInState<S> {
             oauth: false,
             oauth_connecting: false,
             oauth_revoke_warning: None,
+            remember_credentials: false,
             error: None,
             key_error: None,
             key_replaced: false,
@@ -206,10 +209,14 @@ where
     S: ConnectedSession + 'static,
 {
     pub fn new(platform: Arc<dyn ConnectPlatform<S>>) -> Self {
+        let remember_credentials = platform.remember_credentials().unwrap_or(false);
         Self {
             platform,
             inner: Arc::new(Mutex::new(Inner {
-                state: SignInState::default(),
+                state: SignInState {
+                    remember_credentials,
+                    ..Default::default()
+                },
                 active: None,
                 active_commit_started: false,
                 next_generation: 1,
@@ -390,6 +397,28 @@ where
     pub async fn finish_oauth(&self, authorization: OAuthAuthorization) -> Result<(), AuthError> {
         let generation = self.begin_oauth()?;
         self.finish_oauth_claimed(generation, authorization).await
+    }
+
+    pub async fn set_remember_credentials(&self, remember: bool) -> Result<(), AuthError> {
+        let result = self.platform.set_remember_credentials(remember).await;
+        let mut inner = lock(&self.inner);
+        match result {
+            Ok(()) => {
+                inner.state.remember_credentials = remember;
+                Ok(())
+            }
+            Err(error) => {
+                inner.state.error = Some(error.clone());
+                Err(error)
+            }
+        }
+    }
+
+    pub fn refuse_oauth_callback(&self, message: impl Into<String>) {
+        let mut inner = lock(&self.inner);
+        if inner.state.session.is_none() && inner.state.error.is_none() {
+            inner.state.error = Some(AuthError::new(AuthErrorKind::InvalidInput, message));
+        }
     }
 
     /// Cancels only the portion of the current OAuth attempt that has not committed a token.
@@ -769,16 +798,22 @@ where
         claim: OperationClaim<S>,
         authorization: OAuthAuthorization,
     ) -> Result<(), AuthError> {
+        let client_id = option_env!("RUNNINGCOACH_OAUTH_CLIENT_ID")
+            .unwrap_or(runningcoach_data::oauth_authorization::OAUTH_CLIENT_ID);
+        if client_id.trim().is_empty() {
+            return self.fail(
+                claim,
+                AuthError::new(
+                    AuthErrorKind::InvalidInput,
+                    "OAuth is not configured in this build. Use an API key, or ask the app distributor to configure its public client id.",
+                ),
+            );
+        }
         let anonymous = self
             .platform
             .client_for(ApiCredentials::new(String::new(), false));
         let exchanged = anonymous
-            .exchange_oauth_code(
-                option_env!("RUNNINGCOACH_OAUTH_CLIENT_ID")
-                    .unwrap_or(runningcoach_data::oauth_authorization::OAUTH_CLIENT_ID),
-                &authorization.code,
-                &authorization.verifier,
-            )
+            .exchange_oauth_code(client_id, &authorization.code, &authorization.verifier)
             .await;
         let token = match exchanged {
             Ok(token) => token,
@@ -1294,6 +1329,17 @@ where
     fn secret_store(&self) -> &dyn SecretStoreAccess;
 
     fn account_preferences(&self) -> &dyn AccountPreferencesAccess;
+
+    fn remember_credentials(&self) -> Option<bool> {
+        None
+    }
+
+    fn set_remember_credentials(&self, _remember: bool) -> BoxFuture<'_, Result<(), AuthError>> {
+        Box::pin(std::future::ready(Err(AuthError::new(
+            AuthErrorKind::Storage,
+            "Remembering credentials is not available on this device.",
+        ))))
+    }
 
     /// Constructs the existing data-layer client; this seam does not duplicate its transport.
     fn client_for(&self, credentials: ApiCredentials) -> Arc<IntervalsClient>;

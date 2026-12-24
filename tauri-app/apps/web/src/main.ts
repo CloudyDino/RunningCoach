@@ -2,6 +2,8 @@ import { mount } from "svelte";
 import { App, webChrome } from "@runningcoach/ui";
 import { WasmServices } from "./services";
 import { startupRefusal } from "./startup";
+import { BrowserOAuthRedirect } from "./browserOAuthRedirect";
+import { WebStorage } from "./browserStorage";
 
 const refusal = startupRefusal();
 if (refusal) {
@@ -17,8 +19,30 @@ if (refusal) {
   }
   document.body.replaceChildren(message);
 } else {
-  mount(App, {
-    target: document.body,
-    props: { chrome: webChrome, services: new WasmServices() },
-  });
+  void start();
+}
+
+async function start() {
+  try {
+    const redirect = new BrowserOAuthRedirect(
+      new WebStorage(window.sessionStorage),
+    ).consume();
+    if (redirect.type === "authorized") {
+      const status = document.createElement("p");
+      status.textContent = "Completing sign-in…";
+      status.setAttribute("role", "status");
+      document.body.replaceChildren(status);
+    }
+    const services = new WasmServices(undefined, redirect);
+    await services.ready();
+    mount(App, {
+      target: document.body,
+      props: { chrome: webChrome, services },
+    });
+  } catch {
+    const message = document.createElement("p");
+    message.setAttribute("role", "alert");
+    message.textContent = "Could not load RunningCoach. Check your connection and reload.";
+    document.body.replaceChildren(message);
+  }
 }

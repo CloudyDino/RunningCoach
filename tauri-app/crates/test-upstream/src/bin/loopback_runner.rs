@@ -95,6 +95,9 @@ fn serve_control(mut stream: TcpStream, fake: &runningcoach_test_upstream::FakeI
                             SyntheticIntervals::COACH
                         )
                 }).count(),
+                "tokenRequests": fake.requests().iter().filter(|request| {
+                    request.method == "POST" && request.path == "/api/oauth/token"
+                }).count(),
                 "requests": fake.exchanges().iter().map(|exchange| json!({
                     "method": exchange.request.method,
                     "path": exchange.request.path,
@@ -114,6 +117,26 @@ fn serve_control(mut stream: TcpStream, fake: &runningcoach_test_upstream::FakeI
         }
         ("POST", "/fault/all") => {
             fake.script_all(Faults::server_error());
+            (204, json!({}))
+        }
+        ("POST", "/fault/oauth-scope") => {
+            fake.edit(|state| {
+                let grant = state
+                    .oauth_grants
+                    .last_mut()
+                    .expect("an approved OAuth grant");
+                grant.scope = "ACTIVITY:READ".to_string();
+            });
+            (204, json!({}))
+        }
+        ("POST", "/fault/revoke") => {
+            fake.script(
+                Some("DELETE"),
+                "/disconnect-app",
+                0,
+                1,
+                Faults::server_error(),
+            );
             (204, json!({}))
         }
         ("POST", "/fault/clear") => {

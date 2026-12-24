@@ -89,6 +89,7 @@ impl BrowserCredentialAccess {
         for name in [
             "locationLabel",
             "remember",
+            "setRemember",
             "readSecret",
             "writeSecret",
             "deleteSecret",
@@ -255,6 +256,27 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
         self.credentials.as_ref()
     }
 
+    fn remember_credentials(&self) -> Option<bool> {
+        Some(self.credentials.remember())
+    }
+
+    fn set_remember_credentials(&self, remember: bool) -> BoxFuture<'_, Result<(), AuthError>> {
+        let result = self
+            .credentials
+            .callback("setRemember")
+            .call1(&self.credentials.port, &JsValue::from_bool(remember))
+            .map_err(|_| {
+                platform_error(
+                    AuthErrorKind::Storage,
+                    "Could not change where your sign-in is kept. Allow site data and try again.",
+                )
+            });
+        Box::pin(async move {
+            result?;
+            Ok(())
+        })
+    }
+
     fn client_for(&self, credentials: ApiCredentials) -> Arc<IntervalsClient> {
         session::publish();
         let transport = BrowserTransport::with_abort_signal(self.abort_signal.borrow().clone());
@@ -281,7 +303,7 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
             athlete_ids,
             Arc::new(WriteCoordinator::new()),
             PreferencesServices::new(store),
-            Utc::now,
+            browser_now,
             local_date,
             SessionPolicy::default(),
             None::<DistanceUnit>,
@@ -403,8 +425,11 @@ fn configure(port: JsValue, base_url: String) -> Result<(), JsValue> {
                     saving: state.saving,
                     replacing_key: state.replacing_key,
                     logging_out: state.logging_out,
+                    oauth_connecting: state.oauth_connecting,
+                    oauth: state.oauth,
+                    oauth_revoke_warning: state.oauth_revoke_warning.clone(),
                     owner_id: state.owner_id.clone(),
-                    remember: composition.platform.credentials.remember(),
+                    remember: state.remember_credentials,
                     key_replaced: state.key_replaced,
                     error: error.map(|value| value.message.clone()),
                     key_error: key_error.map(|value| value.message.clone()),
@@ -485,10 +510,43 @@ pub async fn logout(clear_local_data: bool) -> Result<(), JsValue> {
     result.map_err(export_error)
 }
 
+#[wasm_bindgen(js_name = finish_oauth)]
+pub async fn finish_oauth(code: String, verifier: String) -> Result<(), JsValue> {
+    let composition = composition()?;
+    let result = composition
+        .holder
+        .finish_oauth(
+            runningcoach_data::oauth_authorization::OAuthAuthorization::new(code, verifier),
+        )
+        .await;
+    session::publish();
+    result.map_err(export_error)
+}
+
+#[wasm_bindgen(js_name = refuse_oauth)]
+pub fn refuse_oauth(message: String) -> Result<(), JsValue> {
+    composition()?.holder.refuse_oauth_callback(message);
+    session::publish();
+    Ok(())
+}
+
+#[wasm_bindgen(js_name = set_remember_credentials)]
+pub async fn set_remember_credentials(remember: bool) -> Result<(), JsValue> {
+    let composition = composition()?;
+    let result = composition.holder.set_remember_credentials(remember).await;
+    session::publish();
+    result.map_err(export_error)
+}
+
 fn composition() -> Result<Rc<BrowserSignIn>, JsValue> {
     BROWSER_SIGN_IN
         .with(|slot| slot.borrow().clone())
         .ok_or_else(|| browser_error("The browser sign-in adapter is not configured."))
+}
+
+fn browser_now() -> DateTime<Utc> {
+    DateTime::from_timestamp_millis(js_sys::Date::now() as i64)
+        .expect("the browser clock is a representable instant")
 }
 
 fn local_date(instant: DateTime<Utc>) -> NaiveDate {

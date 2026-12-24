@@ -10,6 +10,7 @@ export const ownership = {
   signIn: "01",
   logOut: "01",
   replaceKey: "01",
+  setRememberCredentials: "01",
   selectAthlete: "01",
   lookupAthlete: "01",
   addAthlete: "01",
@@ -46,7 +47,7 @@ export const ownership = {
 
 export const ownerMembers = {
   "00": ["subscribe", "refresh", "recover"],
-  "01": ["signIn", "logOut", "replaceKey", "selectAthlete", "lookupAthlete", "addAthlete", "removeAthlete"],
+  "01": ["signIn", "logOut", "replaceKey", "setRememberCredentials", "selectAthlete", "lookupAthlete", "addAthlete", "removeAthlete"],
   "02": [],
   "03": ["updateDraft", "addRaceResult", "reviewReplace", "createPlan", "updateGoal",
     "openRealign", "closeRealign", "previewRealign", "realign"],

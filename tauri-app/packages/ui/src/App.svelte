@@ -127,6 +127,7 @@
       </aside>
       <div class="content">
         {#if chrome.note}<p class="top-note">{chrome.note}</p>{/if}
+        {#if session.auth.oauthRevokeWarning}<p class="notice error" role="alert">{session.auth.oauthRevokeWarning}</p>{/if}
         <main class="stack page" id="main" tabindex="-1" aria-busy={loading}>
           <div class="page-heading">
             <h1>{header.title ?? tab}</h1>

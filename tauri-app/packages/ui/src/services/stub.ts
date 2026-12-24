@@ -239,6 +239,12 @@ export class StubServices implements Services {
   replaceKey(key: string) {
     return this.write(() => { if (!key.trim()) throw new Error("Enter the new API key."); });
   }
+  setRememberCredentials(remember: boolean) {
+    return this.write(() => {
+      if (this.state.connection) this.state.connection.remember = remember;
+      this.state.auth.remember = remember;
+    });
+  }
 
   // BACKEND: ConnectedSessionServices athlete selection.
   selectAthlete(id: string) {

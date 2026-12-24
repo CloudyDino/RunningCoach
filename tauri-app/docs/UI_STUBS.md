@@ -33,7 +33,7 @@ Each builder and intent carries a `// BACKEND:` comment naming its replacement.
 
 | UI boundary | Stub behavior | Future owner |
 |---|---|---|
-| Sign-in, logout, replace key | Fixture-only OAuth/API-key simulation; production A1 owns real API-key connect, restore, replacement and keep/clear | `ConnectHolder`, `runningcoach-data` credential store and OAuth adapters |
+| Sign-in, logout, replace key | Fixture-only screenshot simulation; production A1–A3 own API-key and desktop/browser OAuth connect, restore, replacement and keep/clear | `ConnectHolder`, `runningcoach-data` credential store and OAuth adapters |
 | Athletes | Synthetic roster, lookup by id, add/remove/switch | `ConnectedSessionServices`, `runningcoach-data` |
 | Dashboard | Activities, fitness/fatigue, wellness and calendar summaries | `DashboardHolder`, `runningcoach-data` and `runningcoach-domain` |
 | Calendar reads/edits | Workout snapshots, done/missed/off-target states, move/swap preview with week volumes and warnings, delete (no undo, as in Kotlin) | `CalendarHolder`, `CalendarMoves`, `CalendarDeletes`, `runningcoach-domain` |
@@ -200,9 +200,8 @@ advertises only Settings as available. Dashboard, Calendar, Plan and Suggestions
 unavailable states rather than falling through to fixture projections.
 
 The Sign-in/logout/replace-key **fixture rows** remain usable only in the `fixtures` Vite entry
-for the existing screenshot and UI suite. OAuth redirects, browser Remember behavior outside the
-A1 sign-in parameter, athlete lookup/add/remove/switch and Athlete summaries remain future 01
-work; the Athletes row is still pending. The real A1 Playwright build is separate again
+for the existing screenshot and UI suite. Athlete lookup/add/remove/switch and Athlete summaries
+remain future 01 work; the Athletes row is still pending. The real Playwright build is separate again
 (`wasm-test`) and uses generated Wasm plus the synthetic loopback provider rather than
 `StubServices`.
 
@@ -213,3 +212,11 @@ The desktop production `OAuth` form route now uses the trusted Rust loopback ope
 allowlisted start/cancel commands. The web OAuth route and remembered startup behavior remain
 explicitly unavailable until A3. Fixture OAuth still exists only in the fixture Vite entry;
 neither production entry can fall through to it.
+
+## 2026-12-24 — Slice 01 A3: browser OAuth and Remember are real
+
+The production web route now uses the versioned `rc.oauth-pending` redirect record and the
+real Wasm `finish_oauth`; it scrubs provider callback fields before validation and refuses to
+mount any UI if the core cannot load. Remember is persisted immediately through the real
+01 bridge, including while signed out. The fixture sign-in rows are still test-only, while
+athlete management and summaries remain future 01 work.

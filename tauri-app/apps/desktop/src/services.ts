@@ -59,6 +59,9 @@ const authBridge = {
   replaceKey(key) {
     return invoke("auth_replace_key", { key });
   },
+  setRememberCredentials() {
+    throw new Error("Remembering credentials is only available in the browser.");
+  },
 } satisfies NonNullable<NonNullable<ConstructorParameters<typeof AdapterServices>[2]>["auth"]>;
 
 async function cancellableOAuthInvoke(attemptId: string, signal?: AbortSignal): Promise<void> {

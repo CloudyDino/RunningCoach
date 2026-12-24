@@ -2526,3 +2526,26 @@ batches. Decisions:
     four desktop loopback cases pass, including the real synthetic authorize/approve/exchange/profile/
     revoke path. The complete four-case loopback selector passed 100 consecutive runs (400 tests).
 
+## 2026-12-24 — Slice 01 A3: browser redirect, guarded boot and Remember
+
+    - **`rc.oauth-pending` is a new v1 record, never a Kotlin key migration.** It stores only
+      `{schemaVersion,state,verifier,redirectUri,issuedAtMillis}` in this tab's session storage.
+      `BrowserOAuthRedirect` consumes and removes the record after scrubbing provider fields in the
+      current history entry, even on refusal.
+    - **Provider parameters remain a multi-map.** Duplicate state/code/error values are refused;
+      malformed form encoding, an age outside `0..600000` ms, and a different page-directory URI
+      are never passed to Rust. Unrelated query fields and the fragment survive byte-for-byte at the
+      same history depth.
+    - **The boot is callback-first, holder-second.** Startup guards run before storage/core, then the
+      thin browser port consumes the callback and the Wasm session is fully initialized before Svelte
+      mounts. Exchange/refusal errors become holder state; import/configuration failure replaces the
+      page with a visible alert and mounts no fixture fallback.
+    - **Remember is an explicit 01 bridge.** The checkbox calls `set_remember_credentials`
+      immediately, not only at sign-in. The browser port preserves the existing tab/local F2 storage
+      semantics and never stores the pending verifier in persistent storage.
+    - **Wasm time is browser time.** The browser session opener uses `js_sys::Date::now()` rather
+      than `std::time::SystemTime`, avoiding `SystemTime::now` panics in production Wasm release code.
+- **Evidence:** 14 redirect/startup unit cases, 11 Chromium Playwright journeys and all required
+  failure paths pass. The OAuth spec passed 110/110 at `--repeat-each=10` with four workers
+  (330 project-inapplicable skips).
+

@@ -7,9 +7,10 @@ const API_KEY = "synthetic-api-key-not-real";
 test.skip(({ browserName }) => browserName !== "chromium", "The Wasm loopback composition runs on Chromium.");
 test.describe.configure({ mode: "serial" });
 
-async function connect(page: Page, appUrl: string) {
+async function connect(page: Page, appUrl: string, remember = false) {
   await page.goto(appUrl);
   await expect(page.getByRole("heading", { name: "Connect intervals.icu" })).toBeVisible();
+  if (remember) await page.getByLabel("Remember me on this device").check();
   await page.getByLabel("API key").fill(API_KEY);
   await page.getByLabel("Your athlete id").fill(OWNER);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -79,7 +80,7 @@ test("logout keep removes access but retains reconnect identity and local displa
 });
 
 test("logout clear removes account, remembered state and display data", async ({ page, loopback }) => {
-  await connect(page, loopback.appUrl);
+  await connect(page, loopback.appUrl, true);
   await page.evaluate(() => {
     localStorage.setItem("rc.display", '{"schemaVersion":1,"units":"MILES"}');
   });
@@ -89,6 +90,7 @@ test("logout clear removes account, remembered state and display data", async ({
   await dialog.getByRole("button", { name: "Log out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connect intervals.icu" })).toBeVisible();
   await expect(page.getByLabel("Your athlete id")).toHaveValue("");
+  await expect(page.getByLabel("Remember me on this device")).not.toBeChecked();
   expect(await loopback.requestCount(), "API-key clear is local only").toBe(before);
   expect(await page.evaluate(() => ({
     account: sessionStorage.getItem("rc.account"),
