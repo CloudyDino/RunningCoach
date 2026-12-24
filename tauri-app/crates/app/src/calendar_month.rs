@@ -539,32 +539,26 @@ pub fn entries(
                         .is_some_and(|cutoff| event.date < cutoff)
             })
             .and_then(|folder_id| context.prior_plan_names.get(&folder_id));
-        let from_applied_plan = event.plan_folder_id == context.applied_folder_id
-            || context.moved.contains_key(&event.id);
-        DayEntry {
-            from_applied_plan,
-            ..workout_entry(
-                event.date,
-                prior_plan_name
-                    .map_or_else(|| title.clone(), |name| format!("From {name} · {title}")),
-                if event.category != CalendarEvent::WORKOUT {
-                    EntryState::Note
-                } else {
-                    match status.state {
-                        EventState::Completed => EntryState::Completed,
-                        EventState::Missed => EntryState::Missed,
-                        EventState::Planned => EntryState::Planned,
-                    }
-                },
-                workout,
-                Some(event),
-                status
-                    .activity_id
-                    .and_then(|id| activities.iter().find(|activity| activity.id == id))
-                    .cloned(),
-                context.walks_counted,
-            )
-        }
+        workout_entry(
+            event.date,
+            prior_plan_name.map_or_else(|| title.clone(), |name| format!("From {name} · {title}")),
+            if event.category != CalendarEvent::WORKOUT {
+                EntryState::Note
+            } else {
+                match status.state {
+                    EventState::Completed => EntryState::Completed,
+                    EventState::Missed => EntryState::Missed,
+                    EventState::Planned => EntryState::Planned,
+                }
+            },
+            workout,
+            Some(event),
+            status
+                .activity_id
+                .and_then(|id| activities.iter().find(|activity| activity.id == id))
+                .cloned(),
+            context.walks_counted,
+        )
     })
     .collect::<Vec<_>>();
     planned.extend(

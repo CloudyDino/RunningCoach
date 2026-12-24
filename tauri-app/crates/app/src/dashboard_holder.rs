@@ -1316,7 +1316,15 @@ fn project_plan(
         .filter(|activity| activity.start_date_local.date() >= monday)
         .cloned()
         .collect::<Vec<_>>();
-    let entries = calendar_month::entries(&events, &this_weeks_runs, &workouts, &context);
+    let entries = calendar_month::entries(&events, &this_weeks_runs, &workouts, &context)
+        .into_iter()
+        .map(|mut entry| {
+            entry.from_applied_plan = entry.event.as_ref().is_some_and(|event| {
+                event.plan_folder_id == input.plan_id || moved_index.contains_key(&event.id)
+            });
+            entry
+        })
+        .collect::<Vec<_>>();
     let this_week = entries
         .iter()
         .filter(|entry| entry.date >= monday && entry.date < monday + Duration::weeks(1))

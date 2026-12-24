@@ -414,7 +414,14 @@ describe("Services adapter", () => {
     const dashboard: DashboardContribution = { refresh: vi.fn(async () => {}) };
     const bridge: SessionBridge = {
       subscribe: () => () => {},
-      snapshot: async () => ({ generation: 1, revision: 1, availability: "connected", ownerId: "i1" }),
+      snapshot: async () => ({
+        generation: 1,
+        revision: 1,
+        state: {
+          availableTabs: ["Dashboard"],
+          dashboard: { loading: false, error: "Dashboard is not connected to a read service in this build." },
+        } as unknown as StateType,
+      }),
       recover: async () => {},
     };
     const states: StateType[] = [];

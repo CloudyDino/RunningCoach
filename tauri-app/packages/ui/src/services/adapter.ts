@@ -436,7 +436,9 @@ export class AdapterServices implements Services {
         Promise.all([
           ...this.refreshContributions.map(load => load()),
           ...(this.calendarBridge ? [this.calendarBridge.refresh()] : []),
-          ...(this.dashboard ? [this.dashboard.refresh()] : []),
+          ...(this.dashboard && this.latestState?.availableTabs?.includes("Dashboard")
+            ? [this.dashboard.refresh()]
+            : []),
         ]),
         this.settings ? this.settings.refresh().catch(error => {
           if (!this.latestState?.connection && scrubError(error, "refresh").code === "UNAVAILABLE") return undefined;
