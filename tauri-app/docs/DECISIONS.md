@@ -2158,7 +2158,7 @@ batches. Decisions:
   `Connection: close`; these details fix platform-dependent early `read()` failures exposed by
   stress runs. `start_with_options` / `start_with_state_and_options` expose only test composition.
 - **The real-client boundary is covered, not mocked.** `IntervalsClient` plus `NativeTransport` has
-  3 new integration cases (6 total) for every F5b endpoint group, stateful writes, duplicate
+  4 new integration cases (7 total) for every F5b endpoint group, stateful writes, duplicate
   read-back, retryable status/landed-loss/HTML/unreadable/disconnect/drop/external-edit failures and
   uncertain full-folder writes. The support crate has 35 tests (9 before F5b); its integration
   binary passed 200 parallel and 50 `--test-threads=1` runs with zero failures.

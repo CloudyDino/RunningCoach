@@ -355,7 +355,7 @@ state/fault-visible write paths: paging and interval chunks, raw wellness, event
 library and settings writes, apply/delete behavior, retryable statuses, landed-but-lost or malformed
 responses, disconnects, dropped writes, external edits, and the uncertain full-folder non-replay.
 The support crate grows from 9 to 35 tests; the native transport integration binary grows from 3 to
-6 tests. The integration binary passes 200 parallel loops and 50 single-thread loops with no
+7 tests. The integration binary passes 200 parallel loops and 50 single-thread loops with no
 failures.
 
 ### Browser storage — safety status and pending reads (slice 00 F6a, 2026-12-23)
@@ -386,7 +386,7 @@ updates. Node Wasm tests remain available without the browser feature.
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 15 with `native-transport` (6 need it) |
+| `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
 | `crates/app` | 74 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 native; 4 Node Wasm; 11 with `browser-tests` in a real browser |

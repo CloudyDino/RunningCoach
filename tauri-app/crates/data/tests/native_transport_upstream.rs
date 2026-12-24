@@ -10,9 +10,12 @@ use runningcoach_data::dtos::{
 };
 use runningcoach_data::intervals_auth::ApiCredentials;
 use runningcoach_data::intervals_client::IntervalsClient;
+use runningcoach_data::maybe_send::BoxFuture;
 use runningcoach_data::native_transport::{NativePlatform, NativeTransport};
 use runningcoach_data::oauth_pkce::pkce_s256_challenge;
-use runningcoach_data::transport_platform::oauth_encode;
+use runningcoach_data::transport_platform::{
+    oauth_encode, Transport, TransportFailure, TransportRequest, TransportResponse,
+};
 use runningcoach_test_upstream::{
     Faults, LoopbackUpstream, SyntheticIntervals, APPROVE_PATH, AUTHORIZE_PATH,
 };
@@ -21,6 +24,41 @@ fn client(server: &LoopbackUpstream, credentials: ApiCredentials) -> IntervalsCl
     IntervalsClient::new(
         Box::new(NativeTransport::new().unwrap()),
         credentials,
+        server.api_base_url(),
+        Box::new(|_| Box::pin(ready(()))),
+        Box::new(|_| {}),
+        Box::new(NativePlatform),
+    )
+}
+
+struct TimeoutTransport {
+    inner: NativeTransport,
+    timeout: Duration,
+}
+
+impl Transport for TimeoutTransport {
+    fn send<'a>(
+        &'a self,
+        request: &'a TransportRequest<'a>,
+    ) -> BoxFuture<'a, Result<TransportResponse, TransportFailure>> {
+        Box::pin(async move {
+            tokio::time::timeout(self.timeout, self.inner.send(request))
+                .await
+                .map_err(|_| TransportFailure {
+                    kind: "Timeout".to_string(),
+                    message: "synthetic client deadline".to_string(),
+                })?
+        })
+    }
+}
+
+fn timeout_client(server: &LoopbackUpstream) -> IntervalsClient {
+    IntervalsClient::new(
+        Box::new(TimeoutTransport {
+            inner: NativeTransport::new().unwrap(),
+            timeout: Duration::from_millis(20),
+        }),
+        ApiCredentials::new(SyntheticIntervals::API_KEY.to_string(), false),
         server.api_base_url(),
         Box::new(|_| Box::pin(ready(()))),
         Box::new(|_| {}),
@@ -1022,6 +1060,34 @@ async fn native_client_exercises_http_faults_with_state_and_request_accounting()
     assert_eq!(landed_before, server.fake().landed_writes().len());
     assert_eq!(state_before, server.fake().state());
     assert!(server.fake().unknown_write_fields().is_empty());
+}
+
+#[tokio::test]
+async fn native_client_cancels_hanging_transport_attempts_and_records_each_timeout() {
+    let server = LoopbackUpstream::start();
+    let fake = server.fake().clone();
+    let rule = fake.script(
+        Some("GET"),
+        &format!("/athlete/{}/sport-settings", SyntheticIntervals::RUNNER),
+        0,
+        5,
+        Faults::hang(),
+    );
+    let client = timeout_client(&server);
+
+    let error = client
+        .get_sport_settings(SyntheticIntervals::RUNNER)
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("Timeout"));
+    assert_eq!(5, rule.applied());
+
+    drop(server);
+    let exchanges = fake.exchanges();
+    assert_eq!(5, exchanges.len());
+    assert!(exchanges
+        .iter()
+        .all(|exchange| exchange.failure.as_deref() == Some("cancelled")));
 }
 
 fn workout_ids(workouts: &[runningcoach_data::dtos::WorkoutDto]) -> Vec<i64> {
