@@ -5,6 +5,7 @@ dist-test/
 dist-wasm-test/
 playwright-report/
 test-results/
+test-results-release/
 apps/web/src/wasm/
 apps/web/public-wasm-test/
 *.wasm
