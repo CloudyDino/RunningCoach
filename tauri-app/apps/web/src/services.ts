@@ -1,5 +1,6 @@
 import {
-  AdapterServices, type RecoverRequest, type SessionBridge, type SessionSnapshotV1, type Unsubscribe,
+  AdapterServices, type CalendarBridge, type RecoverRequest, type SessionBridge,
+  type SessionSnapshotV1, type Unsubscribe,
 } from "@runningcoach/ui";
 
 export interface WasmSession {
@@ -7,6 +8,10 @@ export interface WasmSession {
   session_subscribe(listener: (snapshot: SessionSnapshotV1) => void): Unsubscribe | Promise<Unsubscribe>;
   session_snapshot(): SessionSnapshotV1 | Promise<SessionSnapshotV1>;
   session_recover(request: RecoverRequest): void | Promise<void>;
+  calendarRefresh(): void | Promise<void>;
+  calendarShowMonth(request: { month: string }): void | Promise<void>;
+  calendarSelectFolder(request: { folderId: string | null }): void | Promise<void>;
+  calendarSelectEntry(request: { key: string | null }): void | Promise<void>;
 }
 
 let modulePromise: Promise<WasmSession> | undefined;
@@ -37,9 +42,28 @@ const bridge: SessionBridge = {
   },
 };
 
+const calendarBridge: CalendarBridge = {
+  async refresh() {
+    const module = await loadSession();
+    await module.calendarRefresh();
+  },
+  async showMonth(request) {
+    const module = await loadSession();
+    await module.calendarShowMonth(request);
+  },
+  async selectFolder(request) {
+    const module = await loadSession();
+    await module.calendarSelectFolder(request);
+  },
+  async selectEntry(request) {
+    const module = await loadSession();
+    await module.calendarSelectEntry(request);
+  },
+};
+
 /** Browser-only composition. Generated Wasm stays behind this adapter boundary. */
 export class WasmServices extends AdapterServices {
   constructor(sessionBridge: SessionBridge = bridge) {
-    super(sessionBridge);
+    super(sessionBridge, [], calendarBridge);
   }
 }

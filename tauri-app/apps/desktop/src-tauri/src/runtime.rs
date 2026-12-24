@@ -8,9 +8,14 @@ use chrono::Utc;
 use runningcoach_app::app_events::Unsubscribe;
 use runningcoach_app::athlete_reads::AthleteReads;
 use runningcoach_app::athlete_selection::AthleteSelection;
+use runningcoach_app::calendar_holder::{
+    CalendarCommandErrorV1, CalendarHolder, CalendarSelectEntryRequestV1,
+    CalendarSelectFolderRequestV1, CalendarShowMonthRequestV1,
+};
+use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1};
 use runningcoach_app::connected_session::ConnectedSession;
 use runningcoach_app::preferences_services::PreferencesServices;
-use runningcoach_app::session_graph::SessionGraph;
+use runningcoach_app::session_graph::{ServiceSlot, SessionGraph, SessionGraphSlots};
 use runningcoach_app::write_coordinator::{WriteCoordinator, WriteState, WriteSubscription};
 use runningcoach_app::{app_session::AppSession, app_session::SessionPolicy};
 use runningcoach_data::credentials::{SecretStoreAccess, API_KEY_ACCOUNT, OAUTH_TOKEN_ACCOUNT};
@@ -28,6 +33,9 @@ use serde::{Deserialize, Serialize};
 
 pub const SESSION_STATE_EVENT: &str = "runningcoach:session-state";
 pub const SESSION_SNAPSHOT_SCHEMA: u32 = 1;
+
+type CalendarGraphSlots = SessionGraphSlots<(), (), (), (), (), (), (), (), (), (), CalendarHolder>;
+type CalendarGraph = SessionGraph<CalendarGraphSlots>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,7 +107,7 @@ pub enum ConnectionStatusV1 {
     Offline,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshotV1 {
     pub schema_version: u32,
@@ -113,6 +121,7 @@ pub struct SessionSnapshotV1 {
     pub selection_epoch: Option<i64>,
     pub in_flight_athletes: Vec<String>,
     pub finished_writes: u64,
+    pub calendar: Option<CalendarStateV1>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,7 +287,7 @@ struct SessionSubscriptions {
 }
 
 struct RuntimeSession {
-    graph: Option<Arc<SessionGraph>>,
+    graph: Option<Arc<CalendarGraph>>,
     availability: SessionAvailabilityV1,
     subscriptions: Option<SessionSubscriptions>,
 }
@@ -306,7 +315,7 @@ impl ApplicationRuntime {
     #[cfg(test)]
     pub(crate) fn for_test(
         recovery: Arc<RecoveryRouter>,
-        graph: Option<Arc<SessionGraph>>,
+        graph: Option<Arc<CalendarGraph>>,
     ) -> Self {
         let runtime = Self::new(None, recovery);
         if let Some(graph) = graph {
@@ -398,7 +407,13 @@ impl ApplicationRuntime {
             SessionPolicy::default(),
             unit,
         ));
-        runtime.attach_graph(Arc::new(SessionGraph::new(session)));
+        let calendar = Arc::new(CalendarHolder::from_session(Arc::clone(&session)));
+        let slots = CalendarGraphSlots {
+            calendar: ServiceSlot::registered(Arc::clone(&calendar)),
+            ..Default::default()
+        };
+        let graph = SessionGraph::new(session).with_typed_slots(slots);
+        runtime.attach_graph(Arc::new(graph));
         runtime
     }
 
@@ -435,12 +450,51 @@ impl ApplicationRuntime {
         })
     }
 
+    pub async fn calendar_refresh(
+        &self,
+    ) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+        self.calendar()?.refresh_calendar().await
+    }
+
+    pub async fn calendar_show_month(
+        &self,
+        request: CalendarShowMonthRequestV1,
+    ) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+        self.calendar()?.show_month(request).await
+    }
+
+    pub async fn calendar_select_folder(
+        &self,
+        request: CalendarSelectFolderRequestV1,
+    ) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+        self.calendar()?.select_folder(request).await
+    }
+
+    pub async fn calendar_select_entry(
+        &self,
+        request: CalendarSelectEntryRequestV1,
+    ) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+        self.calendar()?.select_entry(request).await
+    }
+
+    fn calendar(&self) -> Result<Arc<CalendarHolder>, CalendarCommandErrorV1> {
+        read_lock(&self.inner.session)
+            .graph
+            .as_ref()
+            .and_then(|graph| graph.slots.calendar.get_shared())
+            .ok_or_else(CalendarCommandErrorV1::unavailable)
+    }
+
     fn mark_unavailable(&self) {
         write_lock(&self.inner.session).availability = SessionAvailabilityV1::Unavailable;
         self.publish();
     }
 
-    fn attach_graph(&self, graph: Arc<SessionGraph>) {
+    fn attach_graph(&self, graph: Arc<CalendarGraph>) {
+        if let Some(calendar) = graph.slots.calendar.get_shared() {
+            let weak = Arc::downgrade(&self.inner);
+            calendar.set_listener(move || publish_weak(&weak));
+        }
         {
             let mut state = write_lock(&self.inner.session);
             state.graph = Some(Arc::clone(&graph));
@@ -483,6 +537,7 @@ impl ApplicationRuntime {
                 selection_epoch: Some(graph.session.reads.selection_epoch()),
                 in_flight_athletes: graph.writes.in_flight().into_iter().collect(),
                 finished_writes: graph.writes.finished_writes(),
+                calendar: graph.slots.calendar.get().map(CalendarHolder::snapshot),
             }
         } else {
             SessionSnapshotV1 {
@@ -497,6 +552,7 @@ impl ApplicationRuntime {
                 selection_epoch: None,
                 in_flight_athletes: Vec::new(),
                 finished_writes: 0,
+                calendar: None,
             }
         }
     }
@@ -625,6 +681,7 @@ mod tests {
                 "selectionEpoch": null,
                 "inFlightAthletes": [],
                 "finishedWrites": 0
+                ,"calendar": null
             })
         );
     }

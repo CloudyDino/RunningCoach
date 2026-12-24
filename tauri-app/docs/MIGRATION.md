@@ -272,6 +272,24 @@ The F3 batch adds the one-to-one session modules from the Kotlin app:
   status/volume, upstream span coverage, agenda rows, unapplied-plan behavior, folder alignment
   and exclusive-end cases from oracle `38fc347a`.
 
+### App — Calendar read batch B (slice 04)
+
+- `CalendarHolder.kt`, `CalendarSession.kt` and the read half of `CalendarState.kt` → the
+  app-owned `calendar_session.rs`, `calendar_holder.rs` and `calendar_state.rs`.
+- The holder uses `AthleteReads` for explicit owner/athlete GETs, owns separate refresh/month/folder
+  generations plus the committed source revision, reprojects opaque selection keys, and preserves
+  live events/spans across unavailable plan settings. It performs no Calendar writes and reads no
+  device-local Away state.
+- Native and Wasm expose `calendar_refresh`, `calendar_show_month`, `calendar_select_folder` and
+  `calendar_select_entry`; the 04-owned TS adapter composes `CalendarBridge` with 00's refresh and
+  subscription lifecycle. The read snapshot includes metre-based weeks and typed selection/default
+  drawer data, while 04 C still owns Svelte projection and stub retirement.
+- The 03 1b record/details reader is an explicit unavailable `CalendarPlanReads` seam. Its
+  method/moved/deletion/prior-origin pieces are not inferred in this batch.
+- The 14 owned `CalendarHolderContractTest` read cases, stale A→B→A request guards, strict opaque
+  key parsing, partial activity-detail failure and a real F1/F5b native loopback integration are
+  covered.
+
 ### Domain — the `RuleFixtures` fixture batch (batch 40)
 
 - **Batch 40 (sub-batch A, 2026-12-21):** the JVM-only fixture infrastructure and the five JVM-only rule
@@ -439,11 +457,11 @@ updates. Node Wasm tests remain available without the browser feature.
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
-| `crates/app` | 107 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
+| `crates/app` | 131 unit + 6 integration (`write_path_parity`, `calendar_read_parity`, `calendar_holder_native`) |
 | `apps/desktop` | 8 |
-| `crates/wasm-core` | 1 native; 19 Node Wasm; 27 with `browser-tests` in a real browser |
+| `crates/wasm-core` | 1 native; 20 Node Wasm; 28 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 35 native-only |
-| `packages/ui` / `web-tests` | 37 unit; Playwright 100 passed, 10 skipped |
+| `packages/ui` / `web-tests` | 38 unit; Playwright 100 passed, 10 skipped |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per

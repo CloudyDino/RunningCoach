@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calendar-select-folder"
+description = "Enables the calendar_select_folder command without any pre-configured scope."
+commands.allow = ["calendar_select_folder"]
+
+[[permission]]
+identifier = "deny-calendar-select-folder"
+description = "Denies the calendar_select_folder command without any pre-configured scope."
+commands.deny = ["calendar_select_folder"]

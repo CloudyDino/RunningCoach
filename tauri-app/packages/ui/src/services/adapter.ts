@@ -1,15 +1,23 @@
 import type {
-  AppEvent, AppState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
+  AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
 } from "./types";
 
 export interface SessionSnapshotV1 {
   generation: number;
   revision: number;
   state?: AppState;
+  calendar?: CalendarReadState | null;
 }
 
 export type Unsubscribe = () => void;
 export type RefreshContribution = () => Promise<void>;
+
+export interface CalendarBridge {
+  refresh(): Promise<void>;
+  showMonth(request: { month: string }): Promise<void>;
+  selectFolder(request: { folderId: string | null }): Promise<void>;
+  selectEntry(request: { key: string | null }): Promise<void>;
+}
 
 export interface SessionBridge {
   subscribe(listener: (snapshot: SessionSnapshotV1) => void): Promise<Unsubscribe> | Unsubscribe;
@@ -61,7 +69,8 @@ function readSnapshot(value: SessionSnapshotV1): SessionSnapshotV1 {
   if (!value || typeof value !== "object"
     || !Number.isSafeInteger(value.generation) || value.generation < 0
     || !Number.isSafeInteger(value.revision) || value.revision < 0
-    || (value.state !== undefined && (!value.state || typeof value.state !== "object"))) {
+    || (value.state !== undefined && (!value.state || typeof value.state !== "object"))
+    || (value.calendar != null && typeof value.calendar !== "object")) {
     throw new AdapterError("SERVICE_ERROR", "subscribe", failureMessages.SERVICE_ERROR!);
   }
   return value;
@@ -83,6 +92,7 @@ export class AdapterServices implements Services {
   constructor(
     private readonly bridge: SessionBridge,
     private readonly refreshContributions: readonly RefreshContribution[] = [],
+    private readonly calendarBridge?: CalendarBridge,
   ) {}
 
   subscribe(listener: (event: AppEvent) => void): Unsubscribe {
@@ -140,18 +150,31 @@ export class AdapterServices implements Services {
     if (snapshot.generation === this.generation && snapshot.revision <= this.revision) return;
     this.generation = snapshot.generation;
     this.revision = snapshot.revision;
+    if (snapshot.state) {
+      const state = snapshot.calendar
+        ? { ...snapshot.state, calendar: { ...snapshot.state.calendar, read: snapshot.calendar } }
+        : snapshot.state;
+      this.emit({ type: "state", state });
+      return;
+    }
+    if (snapshot.calendar) {
+      this.emit({ type: "calendar", calendar: snapshot.calendar });
+      return;
+    }
     if (!snapshot.state) {
       this.emit({ type: "failure", failure: new UnavailableError("refresh") });
       return;
     }
-    this.emit({ type: "state", state: snapshot.state });
   }
 
   async refresh() {
     this.emit({ type: "loading" });
     try {
       if (this.start) await this.start;
-      await Promise.all(this.refreshContributions.map(load => load()));
+      await Promise.all([
+        ...this.refreshContributions.map(load => load()),
+        ...(this.calendarBridge ? [this.calendarBridge.refresh()] : []),
+      ]);
       this.accept(await this.bridge.snapshot());
     } catch (error) {
       throw scrubError(error, "refresh");
@@ -186,9 +209,33 @@ export class AdapterServices implements Services {
   addAthlete = (..._args: Parameters<Services["addAthlete"]>): ReturnType<Services["addAthlete"]> => this.unavailablePromise("addAthlete");
   removeAthlete = (..._args: Parameters<Services["removeAthlete"]>): ReturnType<Services["removeAthlete"]> => this.unavailablePromise("removeAthlete");
   setPreferences = (..._args: Parameters<Services["setPreferences"]>): ReturnType<Services["setPreferences"]> => this.unavailablePromise("setPreferences");
-  showMonth = (..._args: Parameters<Services["showMonth"]>): ReturnType<Services["showMonth"]> => this.unavailablePromise("showMonth");
-  selectFolder = (..._args: Parameters<Services["selectFolder"]>): ReturnType<Services["selectFolder"]> => this.unavailablePromise("selectFolder");
-  selectEntry = (..._args: Parameters<Services["selectEntry"]>): ReturnType<Services["selectEntry"]> => this.unavailablePromise("selectEntry");
+  showMonth = async (month: string): Promise<void> => {
+    if (!this.calendarBridge) return this.unavailablePromise("showMonth");
+    try {
+      await this.calendarBridge.showMonth({ month });
+      this.accept(await this.bridge.snapshot());
+    } catch (error) {
+      throw scrubError(error, "showMonth");
+    }
+  };
+  selectFolder = async (id: string): Promise<void> => {
+    if (!this.calendarBridge) return this.unavailablePromise("selectFolder");
+    try {
+      await this.calendarBridge.selectFolder({ folderId: id });
+      this.accept(await this.bridge.snapshot());
+    } catch (error) {
+      throw scrubError(error, "selectFolder");
+    }
+  };
+  selectEntry = async (key: string | null): Promise<void> => {
+    if (!this.calendarBridge) return this.unavailablePromise("selectEntry");
+    try {
+      await this.calendarBridge.selectEntry({ key });
+      this.accept(await this.bridge.snapshot());
+    } catch (error) {
+      throw scrubError(error, "selectEntry");
+    }
+  };
   checkMove = (..._args: Parameters<Services["checkMove"]>): ReturnType<Services["checkMove"]> => this.unavailablePromise("checkMove");
   moveWorkout = (..._args: Parameters<Services["moveWorkout"]>): ReturnType<Services["moveWorkout"]> => this.unavailablePromise("moveWorkout");
   checkDelete = (..._args: Parameters<Services["checkDelete"]>): ReturnType<Services["checkDelete"]> => this.unavailablePromise("checkDelete");

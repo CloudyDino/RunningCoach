@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  AdapterServices, type SessionBridge, type SessionSnapshotV1, UnavailableError,
+  AdapterServices, type CalendarBridge, type SessionBridge, type SessionSnapshotV1, UnavailableError,
 } from "../../packages/ui/src/services/adapter";
 import type { AppEvent as EventType, AppState as StateType } from "../../packages/ui/src/services/types";
 
@@ -71,6 +71,40 @@ describe("Services adapter", () => {
     expect(events).toContainEqual({
       type: "failure",
       failure: expect.objectContaining({ code: "UNAVAILABLE", member: "showMonth" }),
+    });
+  });
+
+  it("routes Calendar intents and refresh through the 04 bridge", async () => {
+    const current = vi.fn(async () => {});
+    const calendarSnapshot = { schemaVersion: 1, revision: 7, marker: "calendar" } as never;
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => ({ generation: 1, revision: 1, calendar: calendarSnapshot }),
+      recover: async () => {},
+    };
+    const calendar: CalendarBridge = {
+      refresh: vi.fn(async () => {}),
+      showMonth: vi.fn(async () => {}),
+      selectFolder: vi.fn(async () => {}),
+      selectEntry: vi.fn(async () => {}),
+    };
+    const services = new AdapterServices(bridge, [current], calendar);
+    const events: EventType[] = [];
+    services.subscribe(event => events.push(event));
+    await services.refresh();
+    await services.showMonth("2027-03-01");
+    await services.selectFolder("8");
+    await services.selectEntry("event:42");
+    await services.selectEntry(null);
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(calendar.refresh).toHaveBeenCalledTimes(1);
+    expect(calendar.showMonth).toHaveBeenCalledWith({ month: "2027-03-01" });
+    expect(calendar.selectFolder).toHaveBeenCalledWith({ folderId: "8" });
+    expect(calendar.selectEntry).toHaveBeenNthCalledWith(1, { key: "event:42" });
+    expect(calendar.selectEntry).toHaveBeenNthCalledWith(2, { key: null });
+    expect(events).toContainEqual({
+      type: "calendar",
+      calendar: expect.objectContaining({ revision: 7 }),
     });
   });
 
