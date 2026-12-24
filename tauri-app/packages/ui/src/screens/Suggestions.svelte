@@ -254,7 +254,15 @@
   <Modal title="Mark resolved" close={() => modal = undefined}>
     <form class="stack" onsubmit={(e) => {
       e.preventDefault(); const day = parseDay(resolved); const item = injury;
-      if (day && item) void mutate(() => services.resolveSpan(item.id, day), "Injury or illness marked resolved.");
+      if (day && item) void mutate(async () => {
+        if (!item.checkedRowRef) throw new Error("Review the injury report again.");
+        const ticket = await services.openSpanEditor({ kind: "existing", checkedRowRef: item.checkedRowRef });
+        if (ticket.refusal || !ticket.checkedRowRef) throw new Error(ticket.refusal?.reason ?? "Review the injury report again.");
+        const result = await services.resolveSpan(ticket.checkedRowRef, day);
+        if (!["saved", "alreadyThere"].includes(result.kind)) {
+          throw new Error("message" in result ? result.message : "reason" in result ? result.reason : "The resolution needs another review.");
+        }
+      }, "Injury or illness marked resolved.");
     }}>
       <DateField label="Resolved on" bind:value={resolved} min={injury.start} max={today} />
       {#if error}<p class="error" role="alert">{error}</p>{/if}

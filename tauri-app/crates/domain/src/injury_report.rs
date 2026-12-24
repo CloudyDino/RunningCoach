@@ -119,7 +119,9 @@ mod tests {
             Availability::Unavailable,
         );
         let tagged = CalendarSpan {
-            external_id: Some(InjuryCalendarReport::active_id("9")),
+            external_id: Some(InjuryCalendarReport::active_id(
+                "00000000-0000-0000-0000-000000000009",
+            )),
             ..plain.clone()
         };
         let reports = calendar_injury_reports(&[plain, tagged]);

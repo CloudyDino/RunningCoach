@@ -4,6 +4,8 @@
 //! objects.
 
 use chrono::{Duration, NaiveDate};
+use std::fmt;
+use std::str::FromStr;
 
 use crate::availability::Availability;
 use crate::availability_rules;
@@ -97,25 +99,35 @@ impl CalendarSpan {
         }
     }
 
-    /// Whether this is an unresolved report created by RunningCoach.
+    /// Whether this is an unresolved SICK or INJURED report created by RunningCoach.
     pub fn active_injury_report(&self) -> bool {
-        InjuryCalendarReport::is_active(self.external_id.as_deref())
+        self.kind.illness()
+            && self
+                .external_id
+                .as_deref()
+                .and_then(InjuryReportMarker::parse)
+                .is_some_and(|marker| marker.is_active())
     }
 
-    /// Whether this is any RunningCoach injury report, resolved or not.
+    /// Whether this is any RunningCoach SICK or INJURED report, resolved or not.
     pub fn injury_report_event(&self) -> bool {
-        InjuryCalendarReport::is_report(self.external_id.as_deref())
+        self.kind.illness()
+            && self
+                .external_id
+                .as_deref()
+                .and_then(InjuryReportMarker::parse)
+                .is_some()
     }
 
-    /// The shared resolution date; old resolved markers used the event's last day as an approximation.
+    /// The resolution date named by this SICK or INJURED report's marker.
     pub fn injury_resolved_on(&self) -> Option<NaiveDate> {
-        InjuryCalendarReport::resolved_on(self.external_id.as_deref()).or_else(|| {
-            if self.injury_report_event() && !self.active_injury_report() {
-                Some(self.last)
-            } else {
-                None
-            }
-        })
+        if !self.kind.illness() {
+            return None;
+        }
+        self.external_id
+            .as_deref()
+            .and_then(InjuryReportMarker::parse)
+            .and_then(|marker| marker.resolved_on())
     }
 
     /// Whether `date` is one of the covered days.
@@ -193,12 +205,151 @@ impl EventSpans {
     }
 }
 
-/// External-ID markers distinguish app-created reports from ordinary calendar spans and resolved reports.
-pub struct InjuryCalendarReport;
+const INJURY_ACTIVE_PREFIX: &str = "rc:injury:v1:active:";
+const INJURY_RESOLVED_PREFIX: &str = "rc:injury:v1:resolved:";
+const APP_SPAN_PREFIX: &str = "rc:span:v1:";
 
-const PREFIX: &str = "runningcoach:injury:v1:";
-const ACTIVE: &str = "runningcoach:injury:v1:active:";
-const RESOLVED: &str = "runningcoach:injury:v1:resolved:";
+/// A complete, canonical external-ID marker for an app-created injury report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InjuryReportMarker {
+    Active { id: String },
+    Resolved { id: String, resolved_on: NaiveDate },
+}
+
+impl InjuryReportMarker {
+    /// Builds an active marker when `id` is a canonical UUID.
+    pub fn active(id: &str) -> Option<Self> {
+        is_canonical_uuid(id).then(|| Self::Active { id: id.to_string() })
+    }
+
+    /// Builds a resolved marker when `id` is a canonical UUID.
+    pub fn resolved(id: &str, resolved_on: NaiveDate) -> Option<Self> {
+        is_canonical_uuid(id).then(|| Self::Resolved {
+            id: id.to_string(),
+            resolved_on,
+        })
+    }
+
+    /// Strictly parses a complete active or resolved marker.
+    pub fn parse(value: &str) -> Option<Self> {
+        if let Some(id) = value.strip_prefix(INJURY_ACTIVE_PREFIX) {
+            return Self::active(id);
+        }
+        let value = value.strip_prefix(INJURY_RESOLVED_PREFIX)?;
+        let (date, id) = value.split_once(':')?;
+        let resolved_on = parse_marker_date(date)?;
+        Self::resolved(id, resolved_on)
+    }
+
+    /// Resolves an active marker, retaining its canonical UUID.
+    pub fn resolve(&self, resolved_on: NaiveDate) -> Option<Self> {
+        match self {
+            Self::Active { id } => Self::resolved(id, resolved_on),
+            Self::Resolved { .. } => None,
+        }
+    }
+
+    /// The marker's canonical UUID.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Active { id } | Self::Resolved { id, .. } => id,
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        matches!(self, Self::Active { .. })
+    }
+
+    /// The date named by a resolved marker.
+    pub fn resolved_on(&self) -> Option<NaiveDate> {
+        match self {
+            Self::Resolved { resolved_on, .. } => Some(*resolved_on),
+            Self::Active { .. } => None,
+        }
+    }
+
+    pub fn external_id(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl fmt::Display for InjuryReportMarker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Active { id } => write!(f, "{INJURY_ACTIVE_PREFIX}{id}"),
+            Self::Resolved { id, resolved_on } => {
+                write!(f, "{INJURY_RESOLVED_PREFIX}{resolved_on}:{id}")
+            }
+        }
+    }
+}
+
+impl FromStr for InjuryReportMarker {
+    type Err = CalendarMarkerParseError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::parse(value).ok_or(CalendarMarkerParseError)
+    }
+}
+
+/// A complete, canonical external-ID marker for an ordinary app-created calendar span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppSpanMarker {
+    id: String,
+}
+
+/// Describes an ordinary app-created span marker.
+pub type CalendarSpanMarker = AppSpanMarker;
+
+impl AppSpanMarker {
+    /// Builds an ordinary span marker when `id` is a canonical UUID.
+    pub fn new(id: &str) -> Option<Self> {
+        is_canonical_uuid(id).then(|| Self { id: id.to_string() })
+    }
+
+    /// Strictly parses a complete ordinary span marker.
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::new(value.strip_prefix(APP_SPAN_PREFIX)?)
+    }
+
+    /// The marker's canonical UUID.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn external_id(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl fmt::Display for AppSpanMarker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{APP_SPAN_PREFIX}{}", self.id)
+    }
+}
+
+impl FromStr for AppSpanMarker {
+    type Err = CalendarMarkerParseError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::parse(value).ok_or(CalendarMarkerParseError)
+    }
+}
+
+/// A complete external-ID marker did not match its required grammar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CalendarMarkerParseError;
+
+impl fmt::Display for CalendarMarkerParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("invalid calendar external-ID marker")
+    }
+}
+
+impl std::error::Error for CalendarMarkerParseError {}
+
+/// Compatibility helpers over the strict fresh injury-report marker codec.
+pub struct InjuryCalendarReport;
 
 /// Reports older than ten years are outside the shared report-history window.
 pub const MAX_REPORT_AGE_DAYS: i64 = 3650;
@@ -206,34 +357,58 @@ pub const MAX_REPORT_AGE_DAYS: i64 = 3650;
 impl InjuryCalendarReport {
     /// The external id of an unresolved report for `id`.
     pub fn active_id(id: &str) -> String {
-        format!("{ACTIVE}{id}")
+        format!("{INJURY_ACTIVE_PREFIX}{id}")
     }
 
-    /// The external id of a resolved report for `id`, resolved on `resolved_on`; None when `id` is not
-    /// an active report.
+    /// Replaces a valid active report marker with a resolved marker.
     pub fn resolved_id(id: Option<&str>, resolved_on: NaiveDate) -> Option<String> {
-        let id = id?;
-        let suffix = id.strip_prefix(ACTIVE)?;
-        Some(format!("{RESOLVED}{resolved_on}:{suffix}"))
+        let marker = InjuryReportMarker::parse(id?)?;
+        marker
+            .resolve(resolved_on)
+            .map(|marker| marker.external_id())
     }
 
-    /// Whether `id` is an unresolved report's external id.
+    /// Whether `id` is a complete unresolved fresh report marker.
     pub fn is_active(id: Option<&str>) -> bool {
-        id.is_some_and(|s| s.starts_with(ACTIVE))
+        id.and_then(InjuryReportMarker::parse)
+            .is_some_and(|marker| marker.is_active())
     }
 
-    /// Whether `id` is any report's external id, resolved or not.
+    /// Whether `id` is a complete fresh report marker, resolved or not.
     pub fn is_report(id: Option<&str>) -> bool {
-        id.is_some_and(|s| s.starts_with(PREFIX))
+        id.and_then(InjuryReportMarker::parse).is_some()
     }
 
-    /// The date a resolved report's external id names, or None when `id` is not one or its date does
-    /// not parse.
+    /// The date a resolved fresh report marker names.
     pub fn resolved_on(id: Option<&str>) -> Option<NaiveDate> {
-        let value = id?.strip_prefix(RESOLVED)?;
-        let date = value.split(':').next().unwrap_or("");
-        NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+        id.and_then(InjuryReportMarker::parse)
+            .and_then(|marker| marker.resolved_on())
     }
+}
+
+fn is_canonical_uuid(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => *byte == b'-',
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(byte),
+        })
+}
+
+fn parse_marker_date(value: &str) -> Option<NaiveDate> {
+    let bytes = value.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
+    (date.to_string() == value).then_some(date)
 }
 
 #[cfg(test)]
@@ -285,22 +460,164 @@ mod tests {
 
     #[test]
     fn injury_report_markers_round_trip() {
-        let active = InjuryCalendarReport::active_id("42");
-        assert!(InjuryCalendarReport::is_active(Some(&active)));
-        assert!(InjuryCalendarReport::is_report(Some(&active)));
-        let resolved = InjuryCalendarReport::resolved_id(Some(&active), d(2027, 3, 1)).unwrap();
-        assert_eq!(resolved, "runningcoach:injury:v1:resolved:2027-03-01:42");
-        assert!(InjuryCalendarReport::is_report(Some(&resolved)));
-        assert!(!InjuryCalendarReport::is_active(Some(&resolved)));
+        let id = "123e4567-e89b-12d3-a456-426614174000";
+        let active = InjuryReportMarker::active(id).expect("a canonical UUID");
         assert_eq!(
-            InjuryCalendarReport::resolved_on(Some(&resolved)),
-            Some(d(2027, 3, 1))
+            active.external_id(),
+            "rc:injury:v1:active:123e4567-e89b-12d3-a456-426614174000"
         );
-        // A non-active id resolves to nothing, and a bad date parses to nothing.
-        assert!(InjuryCalendarReport::resolved_id(Some("other"), d(2027, 3, 1)).is_none());
-        assert!(
-            InjuryCalendarReport::resolved_on(Some("runningcoach:injury:v1:resolved:bad:x"))
-                .is_none()
+        assert_eq!(
+            InjuryReportMarker::parse(&active.external_id()),
+            Some(active.clone())
         );
+        let resolved = active.resolve(d(2027, 3, 1)).expect("an active marker");
+        assert_eq!(
+            resolved.external_id(),
+            "rc:injury:v1:resolved:2027-03-01:123e4567-e89b-12d3-a456-426614174000"
+        );
+        assert_eq!(
+            InjuryReportMarker::parse(&resolved.external_id()),
+            Some(resolved.clone())
+        );
+        assert_eq!(resolved.resolved_on(), Some(d(2027, 3, 1)));
+        assert!(resolved.resolve(d(2027, 3, 2)).is_none());
+    }
+
+    #[test]
+    fn injury_report_marker_parser_rejects_every_non_canonical_form() {
+        let id = "123e4567-e89b-12d3-a456-426614174000";
+        let invalid = [
+            "rc:injury:v1:active:123e4567-e89b-12d3-a456-42661417400",
+            "rc:injury:v1:active:123e4567-e89b-12d3-a456-42661417400g",
+            "rc:injury:v1:active:123E4567-e89b-12d3-a456-426614174000",
+            "rc:injury:v1:active:123e4567e89b12d3a456426614174000",
+            "rc:injury:v1:active:123e4567-e89b-12d3-a456-426614174000:extra",
+            "rc:injury:v2:active:123e4567-e89b-12d3-a456-426614174000",
+            "runningcoach:injury:v1:active:123e4567-e89b-12d3-a456-426614174000",
+            "rc:other:v1:active:123e4567-e89b-12d3-a456-426614174000",
+            "rc:injury:v1:resolved:2027-02-29:123e4567-e89b-12d3-a456-426614174000",
+            "rc:injury:v1:resolved:2027-2-01:123e4567-e89b-12d3-a456-426614174000",
+            "rc:injury:v1:resolved:2027-03-01:123e4567-e89b-12d3-a456-426614174000:extra",
+        ];
+        for marker in invalid {
+            assert_eq!(InjuryReportMarker::parse(marker), None, "{marker}");
+            assert!(marker.parse::<InjuryReportMarker>().is_err(), "{marker}");
+        }
+
+        assert!(InjuryReportMarker::active(&id.to_uppercase()).is_none());
+        assert!(InjuryCalendarReport::resolved_id(
+            Some("runningcoach:injury:v1:active:123e4567-e89b-12d3-a456-426614174000"),
+            d(2027, 3, 1),
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn ordinary_app_span_markers_round_trip_strictly() {
+        let id = "123e4567-e89b-12d3-a456-426614174000";
+        let marker = AppSpanMarker::new(id).expect("a canonical UUID");
+        assert_eq!(
+            marker.external_id(),
+            "rc:span:v1:123e4567-e89b-12d3-a456-426614174000"
+        );
+        assert_eq!(AppSpanMarker::parse(&marker.external_id()), Some(marker));
+
+        for invalid in [
+            "rc:span:v1:123e4567-e89b-12d3-a456-426614174000:extra",
+            "rc:span:v2:123e4567-e89b-12d3-a456-426614174000",
+            "rc:span:v1:123E4567-e89b-12d3-a456-426614174000",
+            "rc:injury:v1:active:123e4567-e89b-12d3-a456-426614174000",
+        ] {
+            assert_eq!(AppSpanMarker::parse(invalid), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn legacy_injury_tags_are_ordinary_calendar_events() {
+        let active_day = d(2027, 3, 1);
+        let resolved_day = d(2027, 3, 10);
+        let events = [
+            CalendarEvent {
+                last_date: active_day + Duration::days(2),
+                training_availability: Some("LIMITED".to_string()),
+                external_id: Some(
+                    "runningcoach:injury:v1:active:123e4567-e89b-12d3-a456-426614174000"
+                        .to_string(),
+                ),
+                ..CalendarEvent::new(1, "SICK", active_day, "Legacy active tag", None, None)
+            },
+            CalendarEvent {
+                last_date: resolved_day,
+                training_availability: Some("NORMAL".to_string()),
+                external_id: Some(
+                    "runningcoach:injury:v1:resolved:2027-03-08:123e4567-e89b-12d3-a456-426614174001"
+                        .to_string(),
+                ),
+                ..CalendarEvent::new(
+                    2,
+                    "INJURED",
+                    resolved_day - Duration::days(2),
+                    "Legacy resolved tag",
+                    None,
+                    None,
+                )
+            },
+        ];
+
+        let spans = EventSpans::spans(&events);
+        assert_eq!(2, spans.len());
+        assert_eq!(active_day, spans[0].first);
+        assert_eq!(active_day + Duration::days(2), spans[0].last);
+        assert_eq!(Availability::Limited, spans[0].effective_availability());
+        assert_eq!(resolved_day - Duration::days(2), spans[1].first);
+        assert_eq!(resolved_day, spans[1].last);
+        assert_eq!(Availability::Normal, spans[1].effective_availability());
+        for span in spans {
+            assert!(!span.active_injury_report());
+            assert!(!span.injury_report_event());
+            assert_eq!(span.injury_resolved_on(), None);
+        }
+    }
+
+    #[test]
+    fn injury_markers_only_belong_to_sick_or_injured_spans() {
+        let id = "123e4567-e89b-12d3-a456-426614174000";
+        let active = InjuryCalendarReport::active_id(id);
+        let resolved =
+            InjuryCalendarReport::resolved_id(Some(&active), d(2027, 3, 2)).expect("an active id");
+        let holiday = CalendarSpan {
+            external_id: Some(active.clone()),
+            ..CalendarSpan::new(
+                1,
+                SpanKind::Holiday,
+                d(2027, 3, 1),
+                d(2027, 3, 5),
+                "Holiday",
+                None,
+                Availability::Normal,
+            )
+        };
+        assert!(!holiday.active_injury_report());
+        assert!(!holiday.injury_report_event());
+        assert_eq!(holiday.injury_resolved_on(), None);
+
+        let sick = CalendarSpan {
+            kind: SpanKind::Sick,
+            external_id: Some(active),
+            ..holiday.clone()
+        };
+        assert!(sick.active_injury_report());
+        assert!(sick.injury_report_event());
+        assert_eq!(sick.injury_resolved_on(), None);
+
+        let injured = CalendarSpan {
+            kind: SpanKind::Injured,
+            external_id: Some(resolved),
+            ..holiday
+        };
+        assert!(injured.injury_report_event());
+        assert!(!injured.active_injury_report());
+        assert_eq!(injured.injury_resolved_on(), Some(d(2027, 3, 2)));
+        assert_ne!(injured.injury_resolved_on(), Some(injured.last));
     }
 }

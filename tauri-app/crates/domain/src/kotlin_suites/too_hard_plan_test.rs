@@ -548,7 +548,9 @@ fn a_normal_marked_injury_keeps_zero_plan_weeks_out_of_the_too_hard_comparison()
         CalendarEvent {
             last_date: today(),
             training_availability: Some("NORMAL".to_string()),
-            external_id: Some(InjuryCalendarReport::active_id("old-report")),
+            external_id: Some(InjuryCalendarReport::active_id(
+                "00000000-0000-0000-0000-000000000001",
+            )),
             ..CalendarEvent::new(42, "INJURED", plan_start(), "Old injury", None, None)
         },
     ])));

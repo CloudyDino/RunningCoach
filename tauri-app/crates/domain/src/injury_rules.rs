@@ -1737,7 +1737,7 @@ mod tests {
             volume_ceiling: Some(rule_fixtures::mi(20.0)),
             ..rule_fixtures::input(Some(over_ceiling()), rule_fixtures::start())
         };
-        let active_id = InjuryCalendarReport::active_id("report-1");
+        let active_id = InjuryCalendarReport::active_id("00000000-0000-0000-0000-000000000001");
         let active = CalendarSpan {
             external_id: Some(active_id.clone()),
             ..CalendarSpan::new(

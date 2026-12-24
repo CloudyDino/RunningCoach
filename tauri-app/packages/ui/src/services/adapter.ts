@@ -1,6 +1,6 @@
 import type {
   AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
-  GeneratorState, PlanDraftEdit,
+  GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
 } from "./types";
 
 export interface SessionSnapshotV1 {
@@ -25,10 +25,18 @@ export interface CalendarBridge {
   selectEntry(request: { key: string | null }): Promise<void>;
 }
 
+export interface AvailabilityBridge {
+  openSpanEditor(target: SpanEditorTarget): Promise<SpanEditorTicket>;
+  saveSpan(operation: SpanSaveOperation): Promise<SpanWriteResult>;
+  deleteSpan(checkedRowRef: string): Promise<SpanWriteResult>;
+  resolveSpan(checkedRowRef: string, end: string): Promise<SpanWriteResult>;
+}
+
 /** Optional screen bridges a target composes in once their slice is wired; absent means unavailable. */
 export interface ScreenBridges {
   plan?: PlanReadBridge;
   calendar?: CalendarBridge;
+  availability?: AvailabilityBridge;
 }
 
 export interface SessionBridge {
@@ -109,10 +117,12 @@ export class AdapterServices implements Services {
   ) {
     this.plan = bridges.plan;
     this.calendarBridge = bridges.calendar;
+    this.availability = bridges.availability;
   }
 
   private readonly plan: PlanReadBridge | undefined;
   private readonly calendarBridge: CalendarBridge | undefined;
+  private readonly availability: AvailabilityBridge | undefined;
 
   subscribe(listener: (event: AppEvent) => void): Unsubscribe {
     this.listeners.add(listener);
@@ -265,9 +275,26 @@ export class AdapterServices implements Services {
   moveWorkout = (..._args: Parameters<Services["moveWorkout"]>): ReturnType<Services["moveWorkout"]> => this.unavailablePromise("moveWorkout");
   checkDelete = (..._args: Parameters<Services["checkDelete"]>): ReturnType<Services["checkDelete"]> => this.unavailablePromise("checkDelete");
   deleteWorkout = (..._args: Parameters<Services["deleteWorkout"]>): ReturnType<Services["deleteWorkout"]> => this.unavailablePromise("deleteWorkout");
-  saveSpan = (..._args: Parameters<Services["saveSpan"]>): ReturnType<Services["saveSpan"]> => this.unavailablePromise("saveSpan");
-  deleteSpan = (..._args: Parameters<Services["deleteSpan"]>): ReturnType<Services["deleteSpan"]> => this.unavailablePromise("deleteSpan");
-  resolveSpan = (..._args: Parameters<Services["resolveSpan"]>): ReturnType<Services["resolveSpan"]> => this.unavailablePromise("resolveSpan");
+  openSpanEditor = async (...args: Parameters<Services["openSpanEditor"]>): ReturnType<Services["openSpanEditor"]> => {
+    if (!this.availability) return this.unavailablePromise("openSpanEditor");
+    try { return await this.availability.openSpanEditor(args[0]); }
+    catch (error) { throw scrubError(error, "openSpanEditor"); }
+  };
+  saveSpan = async (...args: Parameters<Services["saveSpan"]>): ReturnType<Services["saveSpan"]> => {
+    if (!this.availability) return this.unavailablePromise("saveSpan");
+    try { return await this.availability.saveSpan(args[0]); }
+    catch (error) { throw scrubError(error, "saveSpan"); }
+  };
+  deleteSpan = async (...args: Parameters<Services["deleteSpan"]>): ReturnType<Services["deleteSpan"]> => {
+    if (!this.availability) return this.unavailablePromise("deleteSpan");
+    try { return await this.availability.deleteSpan(args[0]); }
+    catch (error) { throw scrubError(error, "deleteSpan"); }
+  };
+  resolveSpan = async (...args: Parameters<Services["resolveSpan"]>): ReturnType<Services["resolveSpan"]> => {
+    if (!this.availability) return this.unavailablePromise("resolveSpan");
+    try { return await this.availability.resolveSpan(args[0], args[1]); }
+    catch (error) { throw scrubError(error, "resolveSpan"); }
+  };
   updateDraft = async (...args: Parameters<Services["updateDraft"]>): ReturnType<Services["updateDraft"]> => {
     if (!this.plan) return this.unavailablePromise("updateDraft");
     try { this.acceptGenerator(await this.plan.updateDraft(args[0])); }

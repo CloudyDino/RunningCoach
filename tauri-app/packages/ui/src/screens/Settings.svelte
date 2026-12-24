@@ -184,7 +184,13 @@
   <Modal title="Delete time off?" close={() => modal = undefined}>
     <p>{selectedSpan.kind} · {displayDate(selectedSpan.start)} · {selectedSpan.note}</p>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="row"><button class="danger-button" disabled={locked} onclick={() => selectedSpan && change(() => services.deleteSpan(selectedSpan?.id ?? ""), "Time off deleted.")}>Delete</button>
+    <div class="row"><button class="danger-button" disabled={locked} onclick={() => selectedSpan && change(async () => {
+      if (!selectedSpan!.checkedRowRef) throw new Error("Review the time off entry again.");
+      const ticket = await services.openSpanEditor({ kind: "existing", checkedRowRef: selectedSpan!.checkedRowRef });
+      if (ticket.refusal || !ticket.checkedRowRef) throw new Error(ticket.refusal?.reason ?? "Review the time off entry again.");
+      const result = await services.deleteSpan(ticket.checkedRowRef);
+      if (result.kind !== "removed") throw new Error("message" in result ? result.message : "reason" in result ? result.reason : "The delete needs another review.");
+    }, "Time off deleted.")}>Delete</button>
       <button class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
   </Modal>
 {/if}

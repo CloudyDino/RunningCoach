@@ -31,6 +31,8 @@ pub mod app_session;
 pub mod athlete_clock;
 pub mod athlete_reads;
 pub mod athlete_selection;
+pub mod availability_probe;
+pub mod availability_service;
 pub mod calendar_agenda;
 pub mod calendar_holder;
 pub mod calendar_month;

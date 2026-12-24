@@ -18,6 +18,10 @@
     "allow-calendar-select-folder",
     "allow-calendar-select-entry",
     "allow-recover",
+    "allow-availability-open-span-editor",
+    "allow-availability-save-span",
+    "allow-availability-delete-span",
+    "allow-availability-resolve-span",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

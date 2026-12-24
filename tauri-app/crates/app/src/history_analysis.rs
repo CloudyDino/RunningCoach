@@ -191,7 +191,9 @@ mod tests {
             plan_folder_id: None,
             plan_workout_id: None,
             training_availability: Some("NORMAL".to_string()),
-            external_id: Some("runningcoach:injury:v1:active:old-report".to_string()),
+            external_id: Some(
+                "rc:injury:v1:active:123e4567-e89b-12d3-a456-426614174000".to_string(),
+            ),
             ..CalendarEvent::new(
                 42,
                 "INJURED",

@@ -1380,7 +1380,9 @@ mod tests {
     fn active_injury_reads_open_and_resolved_calendar_reports() {
         let today = d(2027, 3, 10);
         let open = CalendarSpan {
-            external_id: Some(InjuryCalendarReport::active_id("evt1")),
+            external_id: Some(InjuryCalendarReport::active_id(
+                "00000000-0000-0000-0000-000000000001",
+            )),
             ..CalendarSpan::new(
                 1,
                 SpanKind::Sick,
@@ -1398,7 +1400,7 @@ mod tests {
         assert!(report.active());
 
         let resolved_id = InjuryCalendarReport::resolved_id(
-            Some(InjuryCalendarReport::active_id("evt1").as_str()),
+            Some(InjuryCalendarReport::active_id("00000000-0000-0000-0000-000000000001").as_str()),
             d(2027, 3, 9),
         )
         .expect("a resolved id");

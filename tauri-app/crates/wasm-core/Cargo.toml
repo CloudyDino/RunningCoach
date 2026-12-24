@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 browser-tests = []
 
 [dependencies]
+chrono = { workspace = true }
 runningcoach-domain = { path = "../domain" }
 # Slice 11 K4: the typed write reservations (`Resource`) and the one conflict implementation
 # (`write_reservations::conflicts`) are exported to Wasm for the IDB transaction (slice 00 F6b).

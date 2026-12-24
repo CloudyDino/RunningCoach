@@ -492,13 +492,13 @@ F6b completes the F6a owner store's journal mutation and recovery seams:
 
 | Crate | Tests |
 |---|---|
-| `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
+| `crates/domain` | 933 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 14 integration by default; 21 with `native-transport` (7 need it) |
-| `crates/app` | 152 unit + 12 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
-| `apps/desktop` | 8 |
-| `crates/wasm-core` | 1 native; 20 Node Wasm; 35 with `browser-tests` in a real browser |
+| `crates/app` | 158 unit + 18 integration (`availability_write_paths`, `write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
+| `apps/desktop` | 9 |
+| `crates/wasm-core` | 1 native; 21 Node Wasm; 37 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 39 native-only |
-| `packages/ui` / `web-tests` | 39 unit; Playwright 112 passed, 10 skipped |
+| `packages/ui` / `web-tests` | 40 unit; Playwright 116 passed, 10 skipped |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
 ## 2026-12-24 — Calendar read batch C (slice 04)
@@ -723,3 +723,17 @@ included.
 - No `PlanWriter`, verification runner, journal intent, recovery handler, mutation command,
   Svelte route or production write is enabled. Durable baseline updates remain owned by batch 2+
   verified write paths.
+
+### App — availability write foundation (slice 05 batch A, 2026-12-23)
+
+- `AvailabilityService.kt`, `SpanFields.kt`, `SpanWriteResult.kt`, `SpanCreateRecovery.kt` and
+  `SpanChangeRecovery.kt` become the app-owned availability service, checked editor ticket refs,
+  versioned `availability-create` / `availability-change` details, result DTOs and read-only
+  recovery dispatch. Create and change use the existing F5b client plus F6b's exact journal ABI;
+  the desktop composition deliberately has no journal and the production routes remain unavailable.
+- The fresh `InjuryReportMarker` / ordinary `AppSpanMarker` codec replaces permissive injury-tag
+  interpretation. Legacy `runningcoach:injury:v1:*` values remain ordinary calendar events and the
+  shared negative fixture is exposed by `runningcoach-test-upstream`.
+- The read-only availability `CommissioningProbe` is implemented and tested but not registered;
+  batch B owns enabling it with the operation. Native and Wasm command names and ACL are present,
+  but return the explicit unavailable envelope and no production `AvailabilityBridge` is composed.

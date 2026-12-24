@@ -2430,3 +2430,26 @@ batches. Decisions:
   enabled operation without this probe and reaches `Ready` only after the registered no-artifact
   probe runs. Plan writes remain disabled.
 
+## 2026-12-23 — Slice 05 A: shared availability write foundation
+
+- **There is one server-owned editor boundary.** `openSpanEditor` issues opaque create/report
+  intent refs and checked row refs from a live read. Save, delete and resolve accept only those
+  refs; the caller never promotes an event ID or marker string into write authority. The one-time
+  ticket binds the current account/owner roster, selected athlete and selection epoch.
+- **Fresh markers are one strict domain codec.** `rc:injury:v1:active:<uuid>`,
+  `rc:injury:v1:resolved:<date>:<uuid>` and `rc:span:v1:<uuid>` parse completely and require a
+  canonical lowercase UUID. Report meaning exists only on SICK/INJURED events. The old
+  `runningcoach:injury:v1:*` namespace is deliberately absent from the codec and remains an
+  ordinary live span, with no resolution or resolve eligibility.
+- **Browser intent durability uses F6b, not a second journal.** Availability create/change reserve
+  exact typed ranges and event/intention resources, advance durable progress before sending and
+  finish through the lock-held pending context after checked read-back. `check` and attested
+  `release` are GET-only; `sendAgain` is refused.
+- **Batch A does not enable a write.** The read-only commissioning probe and recovery handler
+  registration capability are implemented, but the probe is not registered with F6 and no
+  production `AvailabilityBridge` is composed. The four Tauri/Wasm names are in the contract and
+  ACL yet return `UNAVAILABLE`; batch B owns operation enablement.
+- **Fault evidence is operation-specific.** F5b/F6b's shared matrix drives create and edit rows at
+  each write index, separating attempted from landed writes and proving recovery sends no write.
+  The shared legacy-tag state lives in the synthetic upstream fixture for later 06/07 reuse.
+

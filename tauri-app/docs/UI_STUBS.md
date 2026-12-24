@@ -178,3 +178,16 @@ move/delete and prior-plan data.
 `CalendarHolder::from_session` intentionally still uses `UnavailableCalendarPlanReads`; this batch
 does not flip Calendar's visible plan wiring. Every Plan write and Realign member remains
 unavailable, and no plan recovery handler, commissioning-enabled write or write command was added.
+
+## 2026-12-23 — Slice 05 A: checked availability contract
+
+`Services` now exposes one 05-owned `openSpanEditor` ticket issuer and typed `saveSpan`,
+`deleteSpan` and `resolveSpan` refs/results. The shared fixture service consumes the same shape so
+Calendar, Settings and Suggestions no longer pass a raw span mutation as the public production
+contract. `AdapterServices` accepts an optional `AvailabilityBridge` for later composition, but
+neither desktop nor web supplies one in batch A: all four routes emit `UNAVAILABLE`.
+
+Calendar read span DTOs retain external identity, sport limits and strict fresh report state for the
+later editor/recovery holders. The fixture paths are evidence only; no production mutation can fall
+through to them, and the ticketed commands remain disabled until batch B registers the commissioning
+probe and operation gates.

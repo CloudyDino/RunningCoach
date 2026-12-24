@@ -3,7 +3,7 @@
   import { useToday } from "../clock";
   import { displayDate, parseDay, shortDate, weekday, weekdays } from "../dates";
   import type { Day } from "../dates";
-  import type { Availability, Services, Span, SpanKind } from "../services/types";
+  import type { Availability, Services, Span, SpanFields, SpanKind } from "../services/types";
   import DateField from "./DateField.svelte";
   import Segmented from "./Segmented.svelte";
   let { services, first, last, span, spans = [], initialKind = "Holiday", report = false, calendar = false, close }: {
@@ -40,8 +40,31 @@
     busy = true;
     error = "";
     try {
-      await services.saveSpan({ start: from, end: to, kind, availability, cap: cap ?? 0, note: note.trim(),
-        ongoing: report || span?.ongoing }, span?.id);
+      const category = kind === "Illness" ? "SICK" : kind === "Injury" ? "INJURED" : "HOLIDAY";
+      if (span && !span.checkedRowRef) throw new Error("Review the time off entry again.");
+      const ticket = await services.openSpanEditor(span?.checkedRowRef
+        ? { kind: "existing", checkedRowRef: span.checkedRowRef }
+        : { kind: "new", category, first: from, last: to });
+      if (ticket.refusal) throw new Error(ticket.refusal.reason);
+      const fields: SpanFields = {
+        category,
+        first: from,
+        last: to,
+        availability: availability.toUpperCase() as "NORMAL" | "LIMITED" | "UNAVAILABLE",
+        capSec: availability === "Limited" ? Math.round((cap ?? 0) * 60) || undefined : undefined,
+        name: kind === "Illness" ? "Sick" : kind === "Injury" ? "Injury" : "Holiday",
+        note: note.trim() || undefined,
+      };
+      const result = await services.saveSpan(span?.id
+        ? { kind: "edit", checkedRowRef: ticket.checkedRowRef!, fields }
+        : {
+            kind: report ? "report" : "create",
+            intentRef: ticket.createReportIntentRef!,
+            fields,
+          });
+      if (!["saved", "alreadyThere"].includes(result.kind)) {
+        throw new Error("message" in result ? result.message : "reason" in result ? result.reason : "The span needs another review.");
+      }
       close();
     } catch (e) { error = (e as Error).message; }
     finally { busy = false; }

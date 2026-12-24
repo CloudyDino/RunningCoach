@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-availability-open-span-editor"
+description = "Enables the availability_open_span_editor command without any pre-configured scope."
+commands.allow = ["availability_open_span_editor"]
+
+[[permission]]
+identifier = "deny-availability-open-span-editor"
+description = "Denies the availability_open_span_editor command without any pre-configured scope."
+commands.deny = ["availability_open_span_editor"]
