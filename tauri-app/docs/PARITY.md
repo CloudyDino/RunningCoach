@@ -105,3 +105,12 @@ outputs; no parity row or behavioural golden is changed or regenerated. The shar
 golden is intentionally updated to remove the deleted local Away/injury fields. Persisted dates use
 typed `NaiveDate` values with the same canonical JSON spelling, while external DTO dates remain
 strings. There is no Kotlin storage-byte compatibility contract.
+
+## 2026-12-23 — Slice 02 A Dashboard read inputs
+
+Dashboard batch A adds no generated differential corpus: it ports the read boundaries and the
+pure `DashboardFigures.weekProgress` calculation. Two Rust unit cases mirror the planned/completed/
+missed/to-go and `today` semantics from `DashboardFiguresTest`. The app integration target runs the
+real client and native transport through F5b and checks the oracle's selected-athlete 12-week and
+wellness windows, owner-library scope, widened event range, stale selection token and zero writes.
+Kotlin sources and existing parity fixtures remain unchanged at oracle `38fc347a`.

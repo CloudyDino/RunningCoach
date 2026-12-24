@@ -2210,3 +2210,25 @@ batches. Decisions:
   uncertain full-folder writes. The support crate has 35 tests (9 before F5b); its integration
   binary passed 200 parallel and 50 `--test-threads=1` runs with zero failures.
 
+## 2026-12-23 — Slice 02 A: captured Dashboard reads and shared week progress
+
+- **Dashboard read identity is captured once.** `DashboardReadScope` holds the connected owner,
+  selected athlete and selection epoch from F3 before the first request. Core and plan-context
+  phases accept that scope explicitly; all athlete reads use its athlete ID, while library
+  folders/workouts continue through `AthleteReads`' owner-only methods. The final selection-token
+  comparison rejects A→B→A responses without deriving a replacement identity mid-request.
+- **The oracle's staged failures remain distinct.** Training plan, activity and wellness failures
+  make the initial read phase fail. For the later plan phase, owner-folder failure is an explicit
+  `Some(Err(...))` that permits the holder's matching-local fallback, but workout or event failure
+  returns a plan-context error. The read layer does not synthesize empty data for any failed call.
+- **The pure week-progress contract is shared, not reimplemented by 01.**
+  `week_progress(&[DayEntry], Option<NaiveDate>, usize, Option<CalendarSpan>)` consumes 04 A's
+  `EntryState::planned()` semantics and returns `runs`, `planned`, `done`, `missed`, `to_go_m`
+  and `active_span`. Kotlin's planned/outcome counting and `today` filter remain intact; the
+  Kotlin-ordered `f64` additions use `kotlin_sum`.
+- **The integration evidence uses F5b's one fake and the real client/transport.** The new target
+  asserts exact owner-versus-athlete GET traces, the 12-week and two-week-ahead ranges, the
+  five-week calendar window with span lookback, zero writes, stale selection rejection and the
+  owner-folder partial-read path. No public bridge, adapter, Svelte state or write endpoint is
+  added.
+
