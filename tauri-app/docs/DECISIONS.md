@@ -2527,3 +2527,21 @@ batches. Decisions:
   carries the B1 `SettingsSnapshot.ceiling` fields. When 03 batch 3 enables writes, the fixture
   compatibility field can be removed as part of its owning inventory change.
 
+## 2026-12-24 — Slice 07 B2: checked shared span policy
+
+- **Ticket authority remains 05-owned end to end.** The shared Rust and TypeScript holder policy
+  accepts `SpanEditorTicket` and emits only `SpanSaveOperation` plus checked row refs. It exposes
+  no constructor from an event ID or row index. Settings, Calendar and Suggestions all call the
+  same opening and validation path.
+- **Time off is projected from Calendar rows, not local Away/injury records.** The checked-row
+  list deduplicates read spans and groups by athlete-local `today`: ending today or later is
+  current, the inclusive 90-day boundary is recent, and earlier rows are older. Strict 05 marker
+  decoding is consumed as row state; legacy `runningcoach:injury:v1:*` remains ordinary.
+- **Recovery is row-scoped and read-only.** A pending row carries its exact pending ID and exposes
+  only Check again and attested release. There is no send-again action, automatic retry or local
+  recreation of an uncertain span. A removed row and a stale changed row remain explicit states.
+- **The B2 policy is write-free.** It prepares and validates 05 DTOs but does not call
+  `IntervalsClient`, begin an intent, reserve resources or register a write/recovery route. This
+  lets Calendar and Suggestions consume the same policy while 05 continues to own and keep the
+  production write gate disabled.
+

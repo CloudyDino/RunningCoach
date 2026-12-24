@@ -184,10 +184,10 @@ test("settings units, ceiling, theme and form, adds athlete and manages older ti
   await page.getByRole("button", { name: "Add athlete", exact: true }).click();
   await expect(page.getByRole("button", { name: "Remove Athlete i100009" })).toBeVisible();
   await page.getByText("Show older (1)").click();
-  await page.getByRole("button", { name: "Edit away: Autumn trip" }).click();
-  await dialog(page).getByLabel("Note").fill("Autumn trip updated");
+  await page.getByRole("button", { name: "Edit away: Summer trip" }).click();
+  await dialog(page).getByLabel("Note").fill("Summer trip updated");
   await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Autumn trip updated", { exact: true })).toBeVisible();
+  await expect(page.getByText("Summer trip updated", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await dialog(page).getByLabel(/Remove all local data/).check();
   await dialog(page).getByRole("button", { name: "Log out", exact: true }).click();
@@ -261,14 +261,14 @@ test("axe checks sign-in and all five screens in the fixture bundle", async ({ p
 test("editing a time-off span keeps its own dates", async ({ page }) => {
   await open(page, "Settings");
   await page.getByText("Show older (1)").click();
-  await page.getByRole("button", { name: "Edit away: Autumn trip" }).click();
-  await expect(dialog(page).getByLabel("First day")).toHaveValue("Fri 6 Nov 2026");
-  await expect(dialog(page).getByLabel("Last day")).toHaveValue("Sun 8 Nov 2026");
-  await dialog(page).getByLabel("Note").fill("Autumn break");
+  await page.getByRole("button", { name: "Edit away: Summer trip" }).click();
+  await expect(dialog(page).getByLabel("First day")).toHaveValue("Thu 6 Aug 2026");
+  await expect(dialog(page).getByLabel("Last day")).toHaveValue("Sat 8 Aug 2026");
+  await dialog(page).getByLabel("Note").fill("Summer break");
   await dialog(page).getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByRole("button", { name: "Edit away: Autumn break" }).click();
-  await expect(dialog(page).getByLabel("First day")).toHaveValue("Fri 6 Nov 2026");
-  await expect(dialog(page).getByLabel("Last day")).toHaveValue("Sun 8 Nov 2026");
+  await page.getByRole("button", { name: "Edit away: Summer break" }).click();
+  await expect(dialog(page).getByLabel("First day")).toHaveValue("Thu 6 Aug 2026");
+  await expect(dialog(page).getByLabel("Last day")).toHaveValue("Sat 8 Aug 2026");
 });
 
 test("calendar week totals follow the distance unit", async ({ page }) => {

@@ -13,4 +13,8 @@ export { ownership, ownerMembers } from "./services/ownership";
 export type {
   Services, RecoverRequest, AppState, AppEvent, SpanEditorTarget, SpanEditorTicket,
   SpanFields, SpanSaveOperation, SpanWriteResult, DisplayPreferencePatch, CeilingEdit, SettingsSnapshot,
+  TimeOffSnapshot, TimeOffState, TimeOffRow,
 } from "./services/types";
+export {
+  openSpanEditorPolicy, validateSpanDelete, validateSpanResolve, validateSpanSave,
+} from "./services/spanEditor";

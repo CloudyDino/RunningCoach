@@ -3,6 +3,7 @@ import type { Day } from "../dates";
 import { AdapterServices } from "./adapter";
 import type { CalendarBridge, SessionBridge, SessionSnapshotV1 } from "./adapter";
 import { calendarState } from "./projections";
+import { fixtureTimeOffSnapshot } from "./timeOff";
 import { StubServices } from "./stub";
 import type {
   AppEvent, AppState, CalendarEntry, CalendarReadEntry, CalendarReadSelection, CalendarReadSpan, CalendarReadState, CalendarReadWorkoutStep,
@@ -231,6 +232,7 @@ class FixtureCalendar implements CalendarBridge {
         code: "PLAN_SETTINGS_UNKNOWN",
         message: "Plan settings are unavailable; live calendar entries are still shown.",
       }] : [],
+      timeOffSpans: this.state.athlete.spans.map(span => readSpan(span, span.start)),
       revision: this.revision,
       readRevision: { selectionEpoch: 0, monthRequest: this.revision, folderRequest: this.revision, sourceRevision: this.revision },
     };
@@ -260,7 +262,14 @@ export function createFixtureServices(scenario: Scenario = "default"): Services 
   });
   const snapshotWithState = (): SessionSnapshotV1 => {
     const state = capture;
-    return { ...snapshot(), state };
+    const current = snapshot();
+    return {
+      ...current,
+      state,
+      timeOff: current.calendar && state
+        ? fixtureTimeOffSnapshot(current.calendar, state.athlete.spans, state.athlete.recovery, state.today)
+        : undefined,
+    };
   };
   let capture: AppState | undefined;
   const bridge: SessionBridge = {

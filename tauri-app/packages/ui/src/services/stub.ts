@@ -85,6 +85,7 @@ export class StubServices implements Services {
   private listeners = new Set<(event: AppEvent) => void>();
   private worlds = new Map<string, World>();
   private checkedRows = new Map<string, string>();
+  private createIntents = new Set<string>();
   private state: Omit<AppState, "athlete" | "today" | "dashboard" | "calendar" | "generator" | "suggestions" | "realign" | "timeOff">;
   private nextId = 0;
   private failNext: boolean;
@@ -373,6 +374,8 @@ export class StubServices implements Services {
   async openSpanEditor(target: SpanEditorTarget): Promise<SpanEditorTicket> {
     await wait(this.latency / 3);
     if (target.kind === "new") {
+      const intentRef = `intent-${++this.nextId}`;
+      this.createIntents.add(intentRef);
       return {
         ticketRef: `ticket-${++this.nextId}`,
         fields: {
@@ -383,7 +386,7 @@ export class StubServices implements Services {
           name: target.category === "SICK" ? "Sick" : target.category === "INJURED" ? "Injury" : "Holiday",
         },
         allowedActions: target.category === "HOLIDAY" ? ["create"] : ["create", "report"],
-        createReportIntentRef: `intent-${++this.nextId}`,
+        createReportIntentRef: intentRef,
         checkedRowRef: null,
         refusal: null,
       };
@@ -406,6 +409,9 @@ export class StubServices implements Services {
       if (operation.fields.last < operation.fields.first) throw new Error("The end date must be on or after the start date.");
       const id = operation.kind === "edit" ? this.checkedRows.get(operation.checkedRowRef) : undefined;
       if (operation.kind === "edit" && !id) throw new Error("Review the time off entry again.");
+      if (operation.kind !== "edit") {
+        if (!this.createIntents.delete(operation.intentRef)) throw new Error("Review the time off entry again.");
+      }
       const previous = id
         ? requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.")
         : undefined;

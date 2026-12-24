@@ -775,3 +775,23 @@ OAuth and the pinned combined journey remain owned by later slices.
 - Added 4 app-layer unit cases, 3 UI service cases and 8 project-expanded Settings Playwright cases.
   The focused selector passed 80/80 at ten repetitions; the complete matrix passed 130 with 28
   skipped.
+
+### App — shared span policy and calendar-backed time off (slice 07 B2, 2026-12-24)
+
+- `span_editor_holder.rs` and the TypeScript `spanEditor.ts` consumer policy accept only 05 A
+  `SpanEditorTicket` authority. Their save/delete/resolve outputs contain the ticket's
+  create/report intent ref or checked row ref, never a raw event ID or index. Validation covers
+  category/range, the 366-day limit, 1–600 whole-minute cap edits, untouched second-precision caps,
+  default-name changes, custom-name preservation, and athlete-local resolution bounds.
+- `time_off_holder.rs` groups calendar-backed checked rows into current, recent 90 days and older,
+  keeps stable latest-first/source/report projection, and attaches exact pending IDs with Check
+  again/release recovery only. `TimeOffState` in Svelte consumes those checked Calendar rows;
+  Settings removes the second Add-away entry point, retains older expansion for edits and exposes
+  independent read errors.
+- `SpanForm.svelte` uses the shared ticket policy for Calendar, Settings and Suggestions. 05 A
+  retains every transport/journal/recovery write; production mutation routes remain unavailable.
+  The strict marker decoder's legacy-tag fixture proves `runningcoach:injury:v1:*` remains an
+  ordinary event with no report or resolve ownership.
+- Focused B2 adds 8 Rust integration cases, shared TypeScript policy/ref cases and four Settings
+  flow assertions. Calendar/Settings/Suggestions now use the same checked-ref validation boundary;
+  no production write or duplicate replay control was added.

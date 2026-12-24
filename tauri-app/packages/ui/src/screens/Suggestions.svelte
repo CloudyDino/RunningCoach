@@ -6,6 +6,7 @@
   import Realign from "../components/Realign.svelte";
   import Recovery from "../components/Recovery.svelte";
   import SpanForm from "../components/SpanForm.svelte";
+  import { openSpanEditorPolicy, validateSpanResolve } from "../services/spanEditor";
   import { displayDate, parseDay, shortDate } from "../dates";
   import { distanceIn, duration, unitLabel } from "../format";
   import type { AppState, Services, Span, Suggestion, SuggestionFilter, SuggestionReview } from "../services/types";
@@ -257,8 +258,8 @@
       if (day && item) void mutate(async () => {
         if (!item.checkedRowRef) throw new Error("Review the injury report again.");
         const ticket = await services.openSpanEditor({ kind: "existing", checkedRowRef: item.checkedRowRef });
-        if (ticket.refusal || !ticket.checkedRowRef) throw new Error(ticket.refusal?.reason ?? "Review the injury report again.");
-        const result = await services.resolveSpan(ticket.checkedRowRef, day);
+        const resolution = validateSpanResolve(openSpanEditorPolicy(ticket), day, today);
+        const result = await services.resolveSpan(resolution.checkedRowRef, resolution.resolvedOn);
         if (!["saved", "alreadyThere"].includes(result.kind)) {
           throw new Error("message" in result ? result.message : "reason" in result ? result.reason : "The resolution needs another review.");
         }

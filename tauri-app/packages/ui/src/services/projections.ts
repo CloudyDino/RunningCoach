@@ -241,7 +241,12 @@ export function suggestionsState(athlete: AthleteState, today: Day, filter: Sugg
 }
 
 // BACKEND: TimeOffHolder and AwayPeriodsHolder.
-export function timeOffState(spans: Span[], today: Day): TimeOffState {
-  const sorted = [...spans].sort((a, b) => a.start.localeCompare(b.start));
-  return { current: sorted.filter(s => s.ongoing || s.end >= today), older: sorted.filter(s => !s.ongoing && s.end < today).reverse() };
+export function timeOffState(_spans: Span[], today: Day): TimeOffState {
+  return {
+    today,
+    current: [],
+    recent: [],
+    older: [],
+    showOlder: false,
+  };
 }

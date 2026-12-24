@@ -1,7 +1,9 @@
 import type {
   AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, SettingsSnapshot,
   Unavailable, GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
+  TimeOffSnapshot,
 } from "./types";
+import { timeOffFromSnapshot } from "./timeOff";
 import type { Day } from "../dates";
 
 export interface SessionSnapshotV1 {
@@ -10,6 +12,7 @@ export interface SessionSnapshotV1 {
   revision: number;
   state?: AppState;
   calendar?: CalendarReadState | null;
+  timeOff?: TimeOffSnapshot | null;
   availability?: "disconnected" | "connected" | "unavailable";
   connectionStatus?: "disconnected" | "unknown" | "connected" | "reconnecting" | "offline";
   ownerId?: string | null;
@@ -205,7 +208,7 @@ function appState(snapshot: SessionSnapshotV1): AppState {
     },
     suggestions: { filter: "To review", groups: [], away: [], actionable: 0, toReview: 0, history: [] },
     realign: { open: false },
-    timeOff: { current: [], older: [] },
+    timeOff: { today: null, current: [], recent: [], older: [], showOlder: false },
   };
 }
 
@@ -307,8 +310,11 @@ export class AdapterServices implements Services {
               : [...next.availableTabs, "Calendar" as const]
             : undefined,
           calendar: { ...next.calendar, read: snapshot.calendar },
+          timeOff: snapshot.timeOff ? timeOffFromSnapshot(snapshot.timeOff) : next.timeOff,
         }
-        : next;
+        : snapshot.timeOff
+          ? { ...next, timeOff: timeOffFromSnapshot(snapshot.timeOff) }
+          : next;
       this.latestState = this.latestSettings ? this.withSettings(state, this.latestSettings) : state;
       this.emit({ type: "state", state: this.latestState });
       return;
