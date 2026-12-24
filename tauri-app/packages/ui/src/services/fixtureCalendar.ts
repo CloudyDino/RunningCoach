@@ -5,7 +5,7 @@ import type { CalendarBridge, SessionBridge, SessionSnapshotV1 } from "./adapter
 import { calendarState } from "./projections";
 import { StubServices } from "./stub";
 import type {
-  AppEvent, AppState, CalendarEntry, CalendarReadEntry, CalendarReadSelection, CalendarReadState, CalendarReadWorkoutStep,
+  AppEvent, AppState, CalendarEntry, CalendarReadEntry, CalendarReadSelection, CalendarReadSpan, CalendarReadState, CalendarReadWorkoutStep,
   Scenario, Services, Span, Step,
 } from "./types";
 
@@ -88,7 +88,7 @@ function readEntry(item: CalendarEntry): CalendarReadEntry {
   };
 }
 
-function readSpan(span: Span, day: Day) {
+function readSpan(span: Span, day: Day): CalendarReadSpan {
   const kind = span.kind === "Illness" ? "Sick" : span.kind === "Injury" ? "Injured" : span.kind;
   return {
     key: `span:${span.id}`,
@@ -104,6 +104,10 @@ function readSpan(span: Span, day: Day) {
     label: `${span.kind === "Illness" ? "Sick" : span.kind === "Injury" ? "Injured" : span.kind}${span.note ? ` · ${span.note}` : ""}`,
     title: span.note || span.kind,
     dates: `${span.start} – ${span.end}`,
+    canTrainSports: null,
+    externalId: null,
+    injuryReport: false,
+    injuryResolvedOn: null,
     starts: span.start === day,
     ends: span.end === day,
     showsLabel: span.start === day || weekday(day) === 0,
