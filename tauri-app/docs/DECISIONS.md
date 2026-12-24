@@ -2255,3 +2255,29 @@ batches. Decisions:
   33 → 37, Playwright 100 passed/10 skipped. The 25 ms abort/body-consumption test passed 100
   consecutive runs. CORS, ACL and production builds add no live network evidence.
 
+## 2026-12-23 — Slice 03 batch 1a: read-only plan builder state
+
+- **The plan holder lives in `runningcoach-app`, not in Svelte.** The new `generator/` modules own
+  the draft's typed/canonical `VolumeInput`s, touched and prefilled fields, domain request/error
+  mapping, `ProjectedHistory` starting figures, anchor selection, generated-plan checks, per-workout
+  loads and independent fitness projection. `Plan.svelte` renders holder DTOs and presentation-only
+  totals; no TypeScript generator calculation remains on the production adapter path.
+- **Draft identity is explicit.** `PlanDraftEdit` carries the selected epoch and draft revision.
+  Load revisions, draft revisions and preview revisions reject obsolete results independently.
+  A blank volume remains blank and carries the computed value only as a hint/default; a typed or
+  cleared field is never silently replaced.
+- **The real read port starts from F3 reads.** `AppSessionGeneratorReads` composes athlete settings,
+  profile weekdays, activities, owner-profile-independent clock state, wellness and calendar
+  availability through `AppSession`/`AthleteReads`. Calendar and wellness failures remain distinct
+  from empty successful results. The missing 1b applied-plan semantic read is represented by an
+  absent `AppliedPlanRead`; the unavailable 02 effective-Form source has one explicit injected
+  seam and a test fake. Neither producer is inferred from an old marker or foreign plan.
+- **Production remains switched off.** `AdapterServices` accepts an optional `PlanReadBridge` for
+  target-neutral `updateDraft` and `addRaceResult`; without one, the exact `UNAVAILABLE` route is
+  preserved. No Tauri command or Wasm export enables Create, Apply, Goal or Realign and no 1b
+  record/details codec is present.
+- **The Kotlin oracle generates a read-only corpus.** `generator-corpus.tsv` is produced by an
+  injected `GeneratorFixtureExporter` and the regeneration script requires two byte-identical
+  passes. Floating defaults and VDOT are compared as raw IEEE-754 bits; the fixture records its
+  oracle `src` revision rather than Kotlin storage bytes.
+

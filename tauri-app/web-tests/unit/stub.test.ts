@@ -13,7 +13,11 @@ function world(kind: ConstructorParameters<typeof StubServices>[0] = "default") 
 const dashboard = (state: AppState) => state.dashboard.value!;
 async function readyPreview(w: ReturnType<typeof world>, name?: string) {
   const draft = w.current.generator.draft;
-  await w.service.updateDraft({ ...draft, race: "2027-03-21", raceDistance: "Half marathon", ...(name ? { name } : {}) });
+  await w.service.updateDraft({
+    revision: w.current.generator.draftRevision,
+    selectionEpoch: w.current.generator.selectionEpoch,
+    draft: { ...draft, race: "2027-03-21", raceDistance: "Half marathon", ...(name ? { name } : {}) },
+  });
   await vi.waitFor(() => expect(w.current.generator.preview.status).toBe("ready"));
   return w.current.generator.preview.value!;
 }
@@ -179,7 +183,11 @@ describe("calendar and plan input", () => {
 describe("holder state", () => {
   it("keeps the plan draft, Suggestions filter and Calendar month per athlete", async () => {
     const w = world();
-    await w.service.updateDraft({ ...w.current.generator.draft, name: "Kept draft" });
+    await w.service.updateDraft({
+      revision: w.current.generator.draftRevision,
+      selectionEpoch: w.current.generator.selectionEpoch,
+      draft: { ...w.current.generator.draft, name: "Kept draft" },
+    });
     await w.service.setFilter("Receipts");
     await w.service.showMonth("2027-02-01");
     await w.service.selectAthlete("i100002");
@@ -202,7 +210,11 @@ describe("holder state", () => {
     const preview = await readyPreview(w);
     expect(preview.checks.total).toBeGreaterThan(0);
     expect(w.current.generator.historyWeeks).toBe(26);
-    await w.service.updateDraft({ ...w.current.generator.draft, days: [0] });
+    await w.service.updateDraft({
+      revision: w.current.generator.draftRevision,
+      selectionEpoch: w.current.generator.selectionEpoch,
+      draft: { ...w.current.generator.draft, days: [0] },
+    });
     expect(w.current.generator.errors.runs).toBe("Choose at least 4 available days.");
     expect(w.current.generator.preview.status).toBe("waiting");
   });

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  AdapterServices, type SessionBridge, type SessionSnapshotV1, UnavailableError,
+  AdapterServices, type PlanReadBridge, type SessionBridge, type SessionSnapshotV1, UnavailableError,
 } from "../../packages/ui/src/services/adapter";
-import type { AppEvent as EventType, AppState as StateType } from "../../packages/ui/src/services/types";
+import type {
+  AppEvent as EventType, AppState as StateType, GeneratorState, PlanDraft,
+} from "../../packages/ui/src/services/types";
 
 const state = (name = "state") => ({ marker: name } as unknown as StateType);
 const snapshot = (generation: number, revision: number, name = `${generation}:${revision}`): SessionSnapshotV1 =>
@@ -87,6 +89,41 @@ describe("Services adapter", () => {
     const failure = await services.recover({ pendingId: "exact", action: "check" }).catch(error => error);
     expect(failure.message).not.toContain(secret);
     await expect(services.setPreferences({ ceiling: 1 })).rejects.toBeInstanceOf(UnavailableError);
+  });
+
+  it("routes an injected plan read edit and republishes the holder state", async () => {
+    const original = {
+      marker: "original",
+      generator: { draftRevision: 4, selectionEpoch: 2 },
+    } as unknown as StateType;
+    const draft = {
+      name: "Base", type: "Base building", method: "Daniels", start: "2026-12-14", race: "",
+      raceDistance: "5K", goal: "", weeks: "8", runs: 4, days: [0, 1, 3, 6], longDay: 6,
+      startVolume: "20", peakVolume: "35", downEvery: null, hardEfforts: [], postRaceDate: "",
+    } satisfies PlanDraft;
+    const nextGenerator = {
+      draft, draftRevision: 5, selectionEpoch: 2, errors: {}, historyWeeks: 26,
+      volumeUnit: "mi", anchor: { source: "none" },
+      preview: { status: "waiting" },
+    } satisfies GeneratorState;
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => ({ generation: 1, revision: 1, state: original }),
+      recover: async () => {},
+    };
+    const plan: PlanReadBridge = {
+      updateDraft: vi.fn(async () => nextGenerator),
+      addRaceResult: vi.fn(async () => nextGenerator),
+    };
+    const services = new AdapterServices(bridge, [], plan);
+    const states: StateType[] = [];
+    services.subscribe(event => { if (event.type === "state") states.push(event.state); });
+    await viWaitFor(() => expect(states).toHaveLength(1));
+
+    await services.updateDraft({ revision: 4, selectionEpoch: 2, draft });
+
+    expect(plan.updateDraft).toHaveBeenCalledWith({ revision: 4, selectionEpoch: 2, draft });
+    expect(states.at(-1)?.generator.draftRevision).toBe(5);
   });
 });
 

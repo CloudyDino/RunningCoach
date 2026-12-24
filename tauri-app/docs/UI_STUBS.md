@@ -116,3 +116,15 @@ The synthetic scenarios remain for test evidence only. Playwright builds a dedic
 entry for both shells, so the test world is not imported by either production Vite entry. The
 pending/locked assertions now verify that only exact-row recovery is offered and that the old
 shell release button no longer exists.
+
+## 2026-12-23 — Slice 03 batch 1a plan read state
+
+`Plan.svelte` accepts revisioned holder-shaped drafts and projected preview DTOs through an
+injected `PlanReadBridge`. The fixture entry still uses `StubServices` for its synthetic world, but
+`updateDraft` now follows the same `{selectionEpoch, revision, draft}` stale-edit contract. Plan
+types, method-specific volume units, invalid text, preview states, checklist rows and chart inputs
+render without domain calculations in the screen.
+
+Production `AdapterServices` stays unavailable until a concrete Plan read bridge is registered, so
+fixture data cannot reach desktop or web production. All Plan write members and Realign members
+remain 03-owned and unwired; the plan record/details codec remains wholly owned by batch 1b.

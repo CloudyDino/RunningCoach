@@ -35,6 +35,7 @@ pub mod calendar_agenda;
 pub mod calendar_month;
 pub mod connected_session;
 pub mod encoded_steps;
+pub mod generator;
 pub mod history_analysis;
 pub mod moved_events;
 pub mod plan_record_analysis;

@@ -3146,6 +3146,7 @@ dependencies = [
  "regex",
  "runningcoach-data",
  "runningcoach-domain",
+ "serde",
  "serde_json",
 ]
 

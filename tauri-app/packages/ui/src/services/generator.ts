@@ -18,14 +18,16 @@ export function draftDefaults(athlete: AthleteState, today: Day, units: Units, c
   const recent = athlete.runs.filter(r => r.day >= addDays(monday, -28) && r.day < monday).reduce((sum, r) => sum + r.miles, 0) / 4;
   const round = (miles: number) => Number(distanceIn(miles, units).toFixed(1));
   return {
-    ...planDefaults, start: addDays(monday, 7), race: "", raceDistance: "Marathon", postRaceDate: "", downEvery: 0,
-    runs: 4, days: [1, 2, 3, 5, 6], startVolume: round(recent || planDefaults.startVolume), peakVolume: round(ceiling), hardEfforts: [],
+    ...planDefaults, weeks: String(planDefaults.weeks), start: addDays(monday, 7), race: "", raceDistance: "Marathon",
+    postRaceDate: "", downEvery: 0, runs: 4, days: [1, 2, 3, 5, 6],
+    startVolume: String(round(recent || planDefaults.startVolume)), peakVolume: String(round(ceiling)),
+    hardEfforts: [],
   };
 }
 
 /** Each typed volume in [from] units read again in [to] units, as a settings change keeps the form's meaning. */
 export function convertDraft(draft: PlanDraft, from: Units, to: Units): PlanDraft {
-  const convert = (value: number) => Number(distanceIn(inMiles(value, from), to).toFixed(1));
+  const convert = (value: string) => distanceIn(inMiles(Number(value), from), to).toFixed(1);
   return { ...draft, startVolume: convert(draft.startVolume), peakVolume: convert(draft.peakVolume) };
 }
 
@@ -37,7 +39,7 @@ export function validateDraft(draft: PlanDraft, units: Units, hasRuns: boolean, 
   const racePlan = draft.type === "Race";
   const recovery = draft.type === "Post-race recovery";
   const weeks = racePlan && start && race ? Math.ceil((daysBetween(weekStart(start), race) + 1) / 7)
-    : recovery ? draft.raceDistance === "Marathon" ? 4 : 2 : draft.weeks;
+    : recovery ? draft.raceDistance === "Marathon" ? 4 : 2 : Number(draft.weeks);
   const errors: Partial<Record<PlanField, string>> = {};
   if (!start) errors.start = "Choose a start date.";
   else if (start < today) errors.start = `The start date ${displayDate(start)} is before today (${displayDate(today)}).`;
@@ -51,7 +53,9 @@ export function validateDraft(draft: PlanDraft, units: Units, hasRuns: boolean, 
   if (draft.runs < 3 || draft.runs > 7 || draft.days.length < draft.runs) errors.runs = `Choose at least ${draft.runs} available days.`;
   if (!recovery && !draft.days.includes(draft.longDay)) errors.longDay = "Choose an available day for the long run.";
   if (racePlan && !goalValid(draft.goal)) errors.goal = GOAL_MESSAGE;
-  if (!(draft.startVolume > 0) || (!recovery && !(draft.peakVolume >= draft.startVolume))) {
+  const startVolume = Number(draft.startVolume);
+  const peakVolume = Number(draft.peakVolume);
+  if (!(startVolume > 0) || (!recovery && !(peakVolume >= startVolume))) {
     errors.volume = "The weekly volume must be positive, and the ceiling must be at least the starting volume.";
   }
   if (!recovery && !hasRuns && !draft.raceResult) errors.anchor = "Add a race result or a hard effort to set the fitness anchor.";
@@ -60,7 +64,7 @@ export function validateDraft(draft: PlanDraft, units: Units, hasRuns: boolean, 
     ...inputs, start, race: race ?? start, postRaceDate: postRaceDate ?? undefined, weeks,
     goal: racePlan ? draft.goal.trim() : "", days: [...draft.days], hardEfforts: [...draft.hardEfforts],
     raceResult: draft.raceResult ? { ...draft.raceResult } : undefined,
-    startVolume: inMiles(draft.startVolume, units), peakVolume: inMiles(draft.peakVolume || draft.startVolume, units),
+    startVolume: inMiles(startVolume, units), peakVolume: inMiles(peakVolume || startVolume, units),
     downWeeks: downEvery && (racePlan || draft.type === "Base building")
       ? Array.from({ length: Math.floor(weeks / downEvery) }, (_, i) => (i + 1) * downEvery) : [],
   };
