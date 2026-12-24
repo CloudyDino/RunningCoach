@@ -14,12 +14,15 @@ use runningcoach_app::availability_probe::{
 };
 use runningcoach_app::calendar_edit_gate::CalendarEditReadiness;
 use runningcoach_app::calendar_holder::CalendarHolder;
+use runningcoach_app::plan_write_session::{PlanWriteSession, VerificationSession};
+use runningcoach_app::plan_writer::PlanWriter;
 use runningcoach_app::preferences_services::PreferencesServices;
 use runningcoach_app::session_graph::{ServiceSlot, SessionGraph};
 use runningcoach_app::sign_in_holder::{
     ApiKeyInput, AuthError, AuthErrorKind, ClearInspection, ClearInspectionPermit, ConnectPlatform,
     SignInHolder,
 };
+use runningcoach_app::verification_runner::VerificationRunner;
 use runningcoach_app::write_coordinator::WriteCoordinator;
 use runningcoach_data::credentials::{Secret, SecretStoreAccess, SecretStoreException};
 use runningcoach_data::dtos::EventDto;
@@ -38,9 +41,10 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::AbortSignal;
 
+use crate::browser_plan::BrowserPlanRecovery;
 use crate::browser_store::{BrowserClearInspection, BrowserClearPermit, BrowserOwnerStore};
 use crate::browser_transport::{BrowserPlatform, BrowserTransport};
-use crate::session::{self, AuthSnapshotV1};
+use crate::session::{self, AuthSnapshotV1, RecoveryRouter, SessionHandle};
 
 thread_local! {
     static BROWSER_SIGN_IN: RefCell<Option<Rc<BrowserSignIn>>> = const { RefCell::new(None) };
@@ -335,12 +339,29 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
             Arc::clone(&session),
             readiness,
         ));
-        session::attach_graph(Rc::new(
+        let graph = Rc::new(
             SessionGraph::new(Arc::clone(&session)).with_typed_slots(session::CalendarGraphSlots {
                 calendar: ServiceSlot::registered(calendar),
                 ..Default::default()
             }),
+        );
+        let plan_recovery: Arc<dyn runningcoach_app::plan_write_recovery::PlanWriteRecovery> =
+            Arc::new(BrowserOwnerStore::new(owner_id.clone()).expect("valid recovery owner"));
+        let plan_session: Arc<dyn PlanWriteSession> = session.clone();
+        let verification_session: Arc<dyn VerificationSession> = session.clone();
+        let writer = Rc::new(PlanWriter::new(
+            plan_session,
+            Arc::new(VerificationRunner::new(verification_session)),
+            Some(plan_recovery),
         ));
+        let journal = Rc::new(BrowserOwnerStore::new(owner_id).expect("valid recovery owner"));
+        let router = Rc::new(RecoveryRouter::new(Some(
+            journal.clone() as Rc<dyn crate::session::PendingIntentLookup>
+        )));
+        BrowserPlanRecovery::new(writer)
+            .register(&router)
+            .expect("plan recovery operation is unique");
+        let _ = SessionHandle::from_graph_with_recovery(graph, router);
         session
     }
 

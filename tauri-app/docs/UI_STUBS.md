@@ -129,6 +129,15 @@ Production `AdapterServices` stays unavailable until a concrete Plan read bridge
 fixture data cannot reach desktop or web production. All Plan write members and Realign members
 remain 03-owned and unwired; the plan record/details codec remains wholly owned by batch 1b.
 
+## 2026-12-24 — Slice 03 batch 2 checked write foundation
+
+The app now owns the reviewed direct and browser-journal Plan create/apply machinery, receipts,
+verification and F4 recovery handler. The Plan screen does not route `createPlan` or `reviewReplace`
+to that code yet: those production service members still deliberately return unavailable, as do
+goal, ceiling and Realign. The fixture's write rows therefore remain test-only and cannot enter
+the production adapter. Recovery's Plan panel consumes a checked exact-step challenge before
+offering `sendAgain` or release.
+
 ## 2026-12-23 — Slice 04 B: Calendar read bridge
 
 The production desktop and web `Services` now route the 04-owned `showMonth`, `selectFolder` and

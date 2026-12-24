@@ -377,10 +377,21 @@ export interface SuggestionsState {
 
 export type RecoveryKind = "Calendar" | "Plan" | "Suggestions";
 export type RecoveryAction = "check" | "sendAgain" | "release";
+export interface RecoveryChallenge {
+  step: string;
+  fingerprint: string;
+  warning: string;
+}
+export interface RecoveryReceipt {
+  pendingId: string;
+  action: RecoveryAction;
+  revision: number;
+  challenge?: RecoveryChallenge;
+}
 export interface RecoverRequest {
   pendingId: string;
   action: RecoveryAction;
-  attestation?: { confirmed: true };
+  attestation?: { confirmed: true; challenge?: RecoveryChallenge };
 }
 export interface Recovery { pendingId: string; kind: RecoveryKind; message: string }
 export interface LockState { reason: string }
@@ -466,5 +477,5 @@ export interface Services {
   /** A threshold pace typed as m:ss per display unit. */
   setThreshold(pace: string): Promise<void>;
 
-  recover(request: RecoverRequest): Promise<void>;
+  recover(request: RecoverRequest): Promise<RecoveryReceipt | void>;
 }

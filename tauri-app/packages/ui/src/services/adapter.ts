@@ -1,5 +1,5 @@
 import type {
-  AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, SettingsSnapshot,
+  AppEvent, AppState, CalendarReadState, RecoverRequest, RecoveryReceipt, ServiceErrorCode, ServiceFailure, Services, SettingsSnapshot,
   Unavailable, GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
   TimeOffSnapshot, CalendarEditCapability,
 } from "./types";
@@ -79,7 +79,7 @@ export interface ScreenBridges {
 export interface SessionBridge {
   subscribe(listener: (snapshot: SessionSnapshotV1) => void): Promise<Unsubscribe> | Unsubscribe;
   snapshot(): Promise<SessionSnapshotV1>;
-  recover(request: RecoverRequest): Promise<void>;
+  recover(request: RecoverRequest): Promise<RecoveryReceipt | void>;
 }
 
 export interface AuthBridge {
@@ -395,7 +395,7 @@ export class AdapterServices implements Services {
     if (request.action !== "check" && !request.attestation) {
       throw new AdapterError("REJECTED", "recover", "Confirm the recovery warning before continuing.");
     }
-    try { await this.bridge.recover({ ...request }); }
+    try { return await this.bridge.recover({ ...request }); }
     catch (error) { throw scrubError(error, "recover"); }
   }
 

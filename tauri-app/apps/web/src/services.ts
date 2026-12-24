@@ -1,5 +1,5 @@
 import {
-  AdapterError, AdapterServices, type CalendarBridge, type RecoverRequest, type SessionBridge,
+  AdapterError, AdapterServices, type CalendarBridge, type RecoverRequest, type RecoveryReceipt, type SessionBridge,
   type SessionSnapshotV1, type SettingsSnapshot, type SpanEditorTarget, type SpanSaveOperation,
   type Unsubscribe, type CeilingEdit, type DisplayPreferencePatch, type CalendarEditCapability,
 } from "@runningcoach/ui";
@@ -21,7 +21,7 @@ export interface WasmSession {
   set_remember_credentials(remember: boolean): Promise<void>;
   session_subscribe(listener: (snapshot: SessionSnapshotV1) => void): Unsubscribe | Promise<Unsubscribe>;
   session_snapshot(): SessionSnapshotV1 | Promise<SessionSnapshotV1>;
-  session_recover(request: RecoverRequest): void | Promise<void>;
+  session_recover(request: RecoverRequest): RecoveryReceipt | Promise<RecoveryReceipt>;
   settingsSnapshot(): SettingsSnapshot | Promise<SettingsSnapshot>;
   settingsSetPreferences(patch: DisplayPreferencePatch): SettingsSnapshot | Promise<SettingsSnapshot>;
   settingsSetCeiling(edit: CeilingEdit): SettingsSnapshot | Promise<SettingsSnapshot>;
@@ -86,7 +86,7 @@ function createComposition(initializer: WasmInitializer, initialRedirect: OAuthR
     },
     async recover(request) {
       const module = await loadSession();
-      await module.session_recover(request);
+      return module.session_recover(request);
     },
   };
 

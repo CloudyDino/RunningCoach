@@ -1778,7 +1778,8 @@ mod browser_tests {
 
     use crate::session::{
         CommandErrorV1, PendingIntentLookup, RecoverRequestV1, RecoveryActionV1,
-        RecoveryAttestationV1, RecoveryHandler, RecoveryPortFailure, RecoveryRouter, SessionHandle,
+        RecoveryAttestationV1, RecoveryChallengeV1, RecoveryHandler, RecoveryPortFailure,
+        RecoveryRouter, SessionHandle,
     };
     use chrono::{DateTime, Utc};
     use runningcoach_app::app_session::{AppSession, SessionPolicy};
@@ -2456,7 +2457,7 @@ mod browser_tests {
             intent: &'a PendingIntent,
             action: RecoveryActionV1,
             _attestation: Option<RecoveryAttestationV1>,
-        ) -> BoxFuture<'a, Result<(), RecoveryPortFailure>> {
+        ) -> BoxFuture<'a, Result<Option<RecoveryChallengeV1>, RecoveryPortFailure>> {
             self.calls.set(self.calls.get() + 1);
             Box::pin(async move {
                 if (self.settle_check && action == RecoveryActionV1::Check)
@@ -2467,7 +2468,7 @@ mod browser_tests {
                         .await
                         .map_err(|_| RecoveryPortFailure::failed())?;
                 }
-                Ok(())
+                Ok(None)
             })
         }
     }
@@ -2500,7 +2501,10 @@ mod browser_tests {
         let request = RecoverRequestV1 {
             pending_id: pending_id.to_string(),
             action,
-            attestation: confirmed.then_some(RecoveryAttestationV1 { confirmed: true }),
+            attestation: confirmed.then_some(RecoveryAttestationV1 {
+                confirmed: true,
+                challenge: None,
+            }),
         };
         handle
             .recover(serde_wasm_bindgen::to_value(&request).expect("encode"))

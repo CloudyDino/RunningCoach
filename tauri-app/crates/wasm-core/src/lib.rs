@@ -3,6 +3,8 @@
 #[cfg(target_arch = "wasm32")]
 pub mod browser_availability;
 #[cfg(target_arch = "wasm32")]
+pub mod browser_plan;
+#[cfg(target_arch = "wasm32")]
 pub mod browser_sign_in;
 #[cfg(target_arch = "wasm32")]
 pub mod browser_store;

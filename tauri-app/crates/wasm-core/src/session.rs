@@ -187,8 +187,18 @@ pub enum RecoveryActionV1 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecoveryChallengeV1 {
+    pub step: String,
+    pub fingerprint: String,
+    pub warning: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RecoveryAttestationV1 {
     pub confirmed: bool,
+    #[serde(default)]
+    pub challenge: Option<RecoveryChallengeV1>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +216,8 @@ pub struct RecoveryReceiptV1 {
     pub pending_id: String,
     pub action: RecoveryActionV1,
     pub revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<RecoveryChallengeV1>,
 }
 
 pub trait PendingIntentLookup {
@@ -221,7 +233,7 @@ pub trait RecoveryHandler {
         intent: &'a PendingIntent,
         action: RecoveryActionV1,
         attestation: Option<RecoveryAttestationV1>,
-    ) -> BoxFuture<'a, Result<(), RecoveryPortFailure>>;
+    ) -> BoxFuture<'a, Result<Option<RecoveryChallengeV1>, RecoveryPortFailure>>;
 }
 
 #[derive(Debug, Clone)]
@@ -276,7 +288,10 @@ impl RecoveryRouter {
         Ok(())
     }
 
-    async fn recover(&self, request: RecoverRequestV1) -> Result<(), CommandErrorV1> {
+    async fn recover(
+        &self,
+        request: RecoverRequestV1,
+    ) -> Result<Option<RecoveryChallengeV1>, CommandErrorV1> {
         let pending_id = request.pending_id.trim();
         if pending_id.is_empty() {
             return Err(CommandErrorV1::invalid_input(
@@ -546,12 +561,13 @@ impl SessionCore {
         }
 
         let recovery = Rc::clone(&self.recovery.borrow());
-        recovery.recover(request.clone()).await?;
+        let challenge = recovery.recover(request.clone()).await?;
         let snapshot = self.publish();
         Ok(RecoveryReceiptV1 {
             pending_id: request.pending_id,
             action: request.action,
             revision: snapshot.revision,
+            challenge,
         })
     }
 }
@@ -1016,11 +1032,11 @@ mod tests {
             intent: &'a PendingIntent,
             action: RecoveryActionV1,
             _attestation: Option<RecoveryAttestationV1>,
-        ) -> BoxFuture<'a, Result<(), RecoveryPortFailure>> {
+        ) -> BoxFuture<'a, Result<Option<RecoveryChallengeV1>, RecoveryPortFailure>> {
             self.seen
                 .borrow_mut()
                 .push((intent.operation.clone(), intent.resources.len(), action));
-            Box::pin(std::future::ready(Ok(())))
+            Box::pin(std::future::ready(Ok(None)))
         }
     }
 
@@ -1103,12 +1119,16 @@ mod tests {
         let request = serde_wasm_bindgen::to_value(&RecoverRequestV1 {
             pending_id: "pending-7".to_string(),
             action: RecoveryActionV1::Release,
-            attestation: Some(RecoveryAttestationV1 { confirmed: true }),
+            attestation: Some(RecoveryAttestationV1 {
+                confirmed: true,
+                challenge: None,
+            }),
         })
         .unwrap();
         let receipt: RecoveryReceiptV1 =
             serde_wasm_bindgen::from_value(handle.recover(request).await.unwrap()).unwrap();
         assert_eq!(1, receipt.revision);
+        assert_eq!(None, receipt.challenge);
         assert_eq!(
             vec![("plan".to_string(), 1, RecoveryActionV1::Release)],
             *handler.seen.borrow()

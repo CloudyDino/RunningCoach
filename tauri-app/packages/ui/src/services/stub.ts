@@ -674,10 +674,25 @@ export class StubServices implements Services {
 
   // BACKEND: CalendarRecovery, PlanRecovery and SuggestionsRecovery.
   async recover(request: RecoverRequest) {
-    requireValue(this.athlete.recovery.find(item => item.pendingId === request.pendingId), "Pending write no longer exists.");
+    const recovery = requireValue(this.athlete.recovery.find(item => item.pendingId === request.pendingId), "Pending write no longer exists.");
     if (request.action !== "check" && !request.attestation) throw new Error("Confirm the recovery warning before continuing.");
+    if (request.action !== "check" && recovery.kind === "Plan" && !request.attestation?.challenge) {
+      throw new Error("Check this pending Plan write again before continuing.");
+    }
     if (request.action === "sendAgain") throw new Error("This recovery action is not available yet.");
-    if (request.action === "check") return this.refresh();
+    if (request.action === "check") {
+      await this.refresh();
+      return recovery.kind === "Plan" ? {
+        pendingId: request.pendingId,
+        action: request.action,
+        revision: ++this.nextId,
+        challenge: {
+          step: "workout",
+          fingerprint: "synthetic-plan-check",
+          warning: "The workout request may already have landed. Check intervals.icu before continuing or releasing this plan write.",
+        },
+      } : undefined;
+    }
     await this.write(() => {
       this.athlete.recovery = this.athlete.recovery.filter(item => item.pendingId !== request.pendingId);
     });
