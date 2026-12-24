@@ -339,12 +339,12 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
             Arc::clone(&session),
             readiness,
         ));
-        let graph = Rc::new(
-            SessionGraph::new(Arc::clone(&session)).with_typed_slots(session::CalendarGraphSlots {
+        let graph = Rc::new(SessionGraph::new(Arc::clone(&session)).with_typed_slots(
+            session::CalendarGraphSlots {
                 calendar: ServiceSlot::registered(calendar),
                 ..Default::default()
-            }),
-        );
+            },
+        ));
         let plan_recovery: Arc<dyn runningcoach_app::plan_write_recovery::PlanWriteRecovery> =
             Arc::new(BrowserOwnerStore::new(owner_id.clone()).expect("valid recovery owner"));
         let plan_session: Arc<dyn PlanWriteSession> = session.clone();
