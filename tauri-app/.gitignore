@@ -1,6 +1,7 @@
 target/
 node_modules/
 dist/
+dist-test/
 playwright-report/
 test-results/
 apps/web/src/wasm/
