@@ -204,8 +204,31 @@ the crate's `lib.rs`.
   test-only `syntheticSuggestion` helper as `#[cfg(test)] mod synthetic_suggestion`. Kotlin extension
   properties and nullable-receiver extensions become free functions; computed properties become methods;
   the `DeletionState`/`PlanOrigin` string constants become constant modules; Kotlin default arguments
-  become explicit parameters; `AthleteClock` is deferred (its IANA timezone dependency is unavailable
-  offline).
+  become explicit parameters.
+
+### App — session core and `AthleteClock` (slice 00 F3, 2026-12-23)
+
+The F3 batch adds the one-to-one session modules from the Kotlin app:
+`athlete_clock.rs`, `athlete_selection.rs`, `athlete_reads.rs`, `selected_athlete_session.rs`,
+`connected_session.rs`, `app_session.rs`, `session_graph.rs`, `app_events.rs` and
+`write_coordinator.rs`.
+
+- `chrono-tz` 0.10.4 supplies compiled IANA data. Athlete dates are derived from the
+  `/training-plan` zone at the supplied instant; the injected device-local date is the fallback
+  for display reads, while strict browser-style policy refuses a missing or invalid athlete zone.
+- `AthleteReads` accepts explicit athlete IDs for every athlete-scoped read and always uses the
+  connected owner for library folders/workouts. Selection changes retain an epoch and bounded
+  replay history, so A→B→A commits are rejected. `AppSession` and `SessionGraph` carry the
+  connection generation, cancellation/drain guards, shared events, preferences and one per-athlete
+  write coordinator.
+- `PreferencesServices` and `PreferenceReadResources` use F2's scoped-only `PreferencesAccess`
+  and K4's typed `ResourceSet`; no whole-store write seam is added. `OwnerProfile` reports the
+  connected owner's `icu_form_as_percent` as `Value`, `Missing` or `Error`, independently of the
+  selected coached athlete.
+- `WriteCoordinator` is a non-waiting per-athlete gate with RAII permits, in-flight/finished
+  snapshots and subscriptions. Later slices register their concrete services in `SessionGraph`'s
+  typed slots; F3 provides no fake analysis or writer implementation and stops before F4
+  adapters/IPC.
 
 ### App — Calendar read batch A (slice 04)
 
@@ -357,9 +380,9 @@ updates. Node Wasm tests remain available without the browser feature.
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 122 unit by default; 135 with `desktop-store` + `secret-store`; 9 additional `native-transport` unit tests when enabled; 11 integration (3 need `native-transport`) |
-| `crates/app` | 74 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
+| `crates/app` | 107 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
 | `apps/desktop` | 3 |
-| `crates/wasm-core` | 1 native; 4 Node Wasm; 11 with `browser-tests` in a real browser |
+| `crates/wasm-core` | 1 native; 6 Node Wasm; 13 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 9 native-only |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
@@ -426,8 +449,8 @@ ported sub-batch D**: all 34 `RulesEngineTest.kt` cases → `rules_engine.rs`'s 
 
 ### 2. App — the tier-2 service layer (53 files, ~11,900 lines)
 
-The stateful `app/` services built on the tier-1 mappings: `MoveService`, `AcceptService`,
-`AnalysisService`, `PlanWriter`, `RevisionService`, `WriteCoordinator`, `AthleteClock`, the
+The stateful `app/` services built on the tier-1 mappings and F3 session core: `MoveService`,
+`AcceptService`, `AnalysisService`, `PlanWriter`, `RevisionService`, the
 `*Session`/`*Recovery`/`*Context` families, and the rest. They are coroutines/`StateFlow`/`suspend`
 services and move after the mappings, which every tier-2 service imports (batches 38–39). This layer also
 owns:
@@ -437,7 +460,6 @@ owns:
 - `EncodedStepsTest`'s parameterized `every workout of a generated plan...` case, which needs
   `AcceptService.restorable` + `PlanFixtures` + `IcuText.readBack`.
 - The `syntheticSuggestion`/`PlanFixtures` test infrastructure (the Kotlin `testing/` helpers).
-- `AthleteClock` (deferred: its IANA timezone dependency is unavailable offline).
 
 ### 3. UI — 141 files
 

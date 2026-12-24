@@ -2130,3 +2130,50 @@ batches. Decisions:
   assertion and the unchanged workspace and doctest runs. The optimized override remains an
   experiment, not repository configuration.
 
+## 2026-12-23 — Slice 00 F3: session core and athlete-local time
+
+- **`chrono-tz` 0.10.4 is the IANA clock dependency.** It is pinned in `Cargo.lock` with its
+  compiled timezone data, so `athlete_clock` neither consults operating-system timezone files nor
+  depends on JavaScript `Intl` data. `athlete_date_at` accepts a zone and one instant;
+  `athlete_date_at_or_fallback` receives the device date resolved for that same instant, rather
+  than deriving a fixed offset from the current date. Missing, blank, fixed-offset and unknown
+  names are refused by the athlete-zone path; display dates may fall back, while a strict
+  `SessionPolicy` returns the stable zone-required error.
+- **Selection is pullable Rust state plus a bounded transition stream.** `AthleteSelection`
+  retains the owner-first roster, monotonic epoch and a replay-one subscription with the same
+  sixteen-transition overflow behavior Kotlin's `SharedFlow` uses. The async commit boundary is
+  the immutable `(athleteId, epoch, connectionGeneration)` token, so A→B→A never aliases the
+  original selection.
+- **Reads expose explicit athlete identity.** `AthleteReads` has no hidden selected-athlete
+  default for athlete-scoped I/O. Library folder/workout reads use the connected owner. Mapping
+  or HTTP errors stay typed errors rather than becoming empty data. `AppSession` keeps the
+  convenient selected-athlete facade that screens call, while lower-level consumers can pass the
+  exact athlete from a captured token.
+- **Session close is a two-phase, fail-open-to-rollback transition.** It first closes the write
+  coordinator. An active permit makes that fail without closing the lifecycle, so the same
+  session remains valid and may retry its transition. Success then invalidates the generation and
+  drains every `SessionWork` guard; no post-close commit token is current. In-flight remote work
+  cancellation remains cooperative and never proves that a write did not land.
+- **`WriteAccess` is object-safe at the permit boundary.** `try_acquire` returns an owned RAII
+  `WritePermit`; `run_or_busy` is a concrete convenience around it. The state watch replays the
+  current in-flight set and finished count, then emits only actual acquire/finish transitions.
+  Busy and closed attempts do not increment the finished counter. Distinct athletes can hold
+  permits concurrently; one coordinator is owned by one session.
+- **The F3 graph stops at typed slots.** `SessionGraph` owns the session, one event bus and one
+  write coordinator. Its generic service slots are `None` until 02/03/05/06/07 register concrete
+  types; there is no fake `AnalysisService`, writer or recovery implementation. Tauri/Wasm
+  composition and every public IPC route remain F4.
+- **Preference orchestration stays scoped.** `PreferencesServices` wraps only F2's
+  scoped `load_scoped`/`update_scoped` trait. `PreferenceReadResources` builds typed
+  `ResourceSet`s, including the fail-closed `Exclusive` reservation when a plan read lacks a
+  validated owner. `OwnerProfile` is a separate connected-owner read and distinguishes a
+  successfully absent field from a transport failure, preventing a coached athlete's opposite
+  flag from affecting Dashboard or Plan.
+- **F3 adds 35 app-crate unit tests.** The pre-F3 executable count was 72 unit + 5 integration;
+  the landed app crate has 107 unit + 5 integration. The tests cover clock DST/invalid zones,
+  roster validation and overflow/epoch behavior, explicit owner/selected read identity, scoped
+  preference reads and patches, owner-profile status, event subscription order, per-athlete
+  concurrency/cancellation/close, write-state watching and strict/fallback dates.
+  Two additional `wasm-pack` cases execute the athlete clock in the Wasm runtime: DST conversion
+  and invalid-zone refusal from bundled data, with no timezone service or network lookup.
+

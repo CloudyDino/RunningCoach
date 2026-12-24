@@ -26,14 +26,25 @@ pub mod dto_mapping;
 // crate from other crates, so they are `pub` here — the faithful mapping of "the app layer's API"
 // — and `pub(crate)` would be dead code until the tier-2 services land. See DECISIONS batch 39.
 pub mod accept_result;
+pub mod app_events;
+pub mod app_session;
+pub mod athlete_clock;
+pub mod athlete_reads;
+pub mod athlete_selection;
 pub mod calendar_agenda;
 pub mod calendar_month;
+pub mod connected_session;
 pub mod encoded_steps;
 pub mod history_analysis;
 pub mod moved_events;
 pub mod plan_record_analysis;
+pub mod preference_read_resources;
+pub mod preferences_services;
 pub mod replace_token;
+pub mod selected_athlete_session;
+pub mod session_graph;
 pub mod suggestion_text;
+pub mod write_coordinator;
 pub mod write_failure_classification;
 pub mod write_failures;
 pub mod write_reservations;

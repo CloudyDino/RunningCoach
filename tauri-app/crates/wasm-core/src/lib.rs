@@ -146,4 +146,46 @@ mod wasm_tests {
         assert!(reservations_conflict(unreadable.clone(), folder.clone()).is_err());
         assert!(reservations_conflict(folder, unreadable).is_err());
     }
+
+    #[wasm_bindgen_test]
+    fn athlete_clock_uses_compiled_i_ana_data_for_daylight_saving() {
+        use chrono::{DateTime, Utc};
+
+        let instant = |text: &str| {
+            DateTime::parse_from_rfc3339(text)
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        assert_eq!(
+            runningcoach_app::athlete_clock::athlete_date_at(
+                Some("America/New_York"),
+                instant("2026-03-08T04:30:00Z"),
+            )
+            .unwrap()
+            .to_string(),
+            "2026-03-07"
+        );
+        assert_eq!(
+            runningcoach_app::athlete_clock::athlete_date_at(
+                Some("America/New_York"),
+                instant("2026-03-08T07:30:00Z"),
+            )
+            .unwrap()
+            .to_string(),
+            "2026-03-08"
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn athlete_clock_rejects_unknown_zones_without_a_network_fallback() {
+        use chrono::{DateTime, Utc};
+
+        let instant = DateTime::parse_from_rfc3339("2026-03-08T04:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert_eq!(
+            None,
+            runningcoach_app::athlete_clock::athlete_date_at(Some("Not/AZone"), instant)
+        );
+    }
 }

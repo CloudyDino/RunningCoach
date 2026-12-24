@@ -26,4 +26,5 @@ serde_json = "1"
 wasm-bindgen-futures = "0.4"
 
 [dev-dependencies]
+chrono = { workspace = true }
 wasm-bindgen-test = { workspace = true }
