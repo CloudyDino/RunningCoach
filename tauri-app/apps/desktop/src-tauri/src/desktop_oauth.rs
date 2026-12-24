@@ -161,13 +161,7 @@ async fn read_callback(
     match authorization_code(&parameters, expected_state) {
         Ok(code) => Callback::Valid(code),
         Err(OAuthProtocolError::Authorization(message)) => Callback::Denied(message),
-        Err(OAuthProtocolError::Invalid(message)) => {
-            if parameters.contains_key("error") {
-                Callback::Denied(message)
-            } else {
-                Callback::Malformed
-            }
-        }
+        Err(OAuthProtocolError::Invalid(_)) => Callback::Malformed,
     }
 }
 
@@ -292,6 +286,8 @@ mod tests {
             "GET /?code=code&state=wrong HTTP/1.1",
             "GET /?code=code&state=expected&state=expected HTTP/1.1",
             "GET /?code=%zz&state=expected HTTP/1.1",
+            "GET /?error=access_denied&state=wrong HTTP/1.1",
+            "GET /?error=access_denied&error=server_error&state=expected HTTP/1.1",
         ] {
             request_once(&address, request).await;
         }

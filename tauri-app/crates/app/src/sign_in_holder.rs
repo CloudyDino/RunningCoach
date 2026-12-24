@@ -876,11 +876,7 @@ where
                 .platform
                 .client_for(ApiCredentials::new(token.access_token, true));
             if self.platform.revoke_oauth(&revoke_client).await.is_err() {
-                self.publish(&claim, |state| {
-                    state.oauth_revoke_warning = Some(
-                        "Sign-in stopped without revoking the access it granted. Revoke RunningCoach in intervals.icu Settings → Apps.".to_string(),
-                    );
-                });
+                self.publish_oauth_revoke_warning();
             }
         }
         match result {
@@ -1086,6 +1082,12 @@ where
         if inner.active == Some((claim.generation, claim.operation)) {
             update(&mut inner.state);
         }
+    }
+
+    fn publish_oauth_revoke_warning(&self) {
+        lock(&self.inner).state.oauth_revoke_warning = Some(
+            "Sign-in stopped without revoking the access it granted. Revoke RunningCoach in intervals.icu Settings → Apps.".to_string(),
+        );
     }
 
     fn fail(&self, claim: OperationClaim<S>, error: AuthError) -> Result<(), AuthError> {
@@ -2263,24 +2265,31 @@ mod tests {
 
     #[test]
     fn oauth_cancel_after_exchange_revokes_and_suppresses_stale_success() {
-        let platform = Arc::new(FakeConnectPlatform::new());
-        platform.pause_profile.store(true, Ordering::SeqCst);
-        let holder = SignInHolder::new(platform.clone());
-        let mut future = Box::pin(holder.finish_oauth(oauth_authorization()));
-        let mut context = Context::from_waker(Waker::noop());
-        assert_eq!(Poll::Pending, future.as_mut().poll(&mut context));
+        for revoke_fails in [false, true] {
+            let platform = Arc::new(FakeConnectPlatform::new());
+            platform.pause_profile.store(true, Ordering::SeqCst);
+            platform
+                .oauth_wire
+                .revoke_fails
+                .store(revoke_fails, Ordering::SeqCst);
+            let holder = SignInHolder::new(platform.clone());
+            let mut future = Box::pin(holder.finish_oauth(oauth_authorization()));
+            let mut context = Context::from_waker(Waker::noop());
+            assert_eq!(Poll::Pending, future.as_mut().poll(&mut context));
 
-        assert!(holder.cancel_oauth());
-        platform.profile_gate.store(true, Ordering::SeqCst);
-        let result = match future.as_mut().poll(&mut context) {
-            Poll::Ready(result) => result,
-            Poll::Pending => panic!("the profile is ready"),
-        };
-        assert_eq!(AuthErrorKind::Cancelled, result.unwrap_err().kind);
-        assert_eq!(1, *platform.oauth_wire.exchange_count.lock().unwrap());
-        assert_eq!(1, *platform.oauth_wire.revoke_count.lock().unwrap());
-        assert!(holder.state().session.is_none());
-        assert!(platform.secrets.state.value.lock().unwrap().is_none());
+            assert!(holder.cancel_oauth());
+            platform.profile_gate.store(true, Ordering::SeqCst);
+            let result = match future.as_mut().poll(&mut context) {
+                Poll::Ready(result) => result,
+                Poll::Pending => panic!("the profile is ready"),
+            };
+            assert_eq!(AuthErrorKind::Cancelled, result.unwrap_err().kind);
+            assert_eq!(1, *platform.oauth_wire.exchange_count.lock().unwrap());
+            assert_eq!(1, *platform.oauth_wire.revoke_count.lock().unwrap());
+            assert_eq!(revoke_fails, holder.state().oauth_revoke_warning.is_some());
+            assert!(holder.state().session.is_none());
+            assert!(platform.secrets.state.value.lock().unwrap().is_none());
+        }
     }
 
     #[test]
