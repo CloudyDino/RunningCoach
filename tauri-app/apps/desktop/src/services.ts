@@ -7,6 +7,7 @@ import {
   type CeilingEdit,
   type DisplayPreferencePatch,
   type RecoverRequest,
+  type RecoveryReceipt,
   type SessionBridge,
   type SettingsSnapshot,
   type SessionSnapshotV1,
@@ -53,7 +54,7 @@ const bridge: SessionBridge = {
     return canonicalSnapshot(await invoke<SessionSnapshotV1>("session_snapshot"));
   },
   recover(request) {
-    return invoke("recover", { ...request } satisfies RecoverRequest).then(() => undefined);
+    return invoke<RecoveryReceipt>("recover", { ...request } satisfies RecoverRequest);
   },
 };
 

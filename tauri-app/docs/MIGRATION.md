@@ -733,9 +733,30 @@ included.
   deleted workouts, applied moved events and prior-plan origin; 04 production construction remains
   unavailable. 03 1a's applied-plan slot now uses the same validated read where a Plan read bridge
   is installed.
-- No `PlanWriter`, verification runner, journal intent, recovery handler, mutation command,
-  Svelte route or production write is enabled. Durable baseline updates remain owned by batch 2+
-  verified write paths.
+- The next batch owns `PlanWriter`, verification, durable intent/recovery and the first verified
+  baseline updates.
+### App — checked Plan create/apply core (slice 03 batch 2, 2026-12-24)
+
+- `FolderToWrite`, `PlanWriter`, `PlanWriteSession`, `PlanWriteMatching`,
+  `PlanWriteRecovery` and `VerificationRunner` implement the reviewed create/apply path:
+  exact replacement scope, duplicate-name and stale-selection refusal, folder/details/workout
+  creation, optional apply, local record preparation, reviewed removals and final verification.
+  The shared runner feeds the same `PlanVerifier` checks to direct and durable writes.
+- Desktop retains the checked direct path and partial receipts. The browser adapter uses
+  `plan-write` versioned details on F6b's journal and the exact
+  `FOLDER -> FOLDER_DETAILS -> WORKOUT -> APPLY -> RECORD -> REMOVE -> VERIFY` lifecycle. Folder
+  creation is adopted before the full document-details PUT because the F6b resource expansion
+  requires the real folder id. Reads distinguish an adopted request, a missing request and a
+  conflicting/ambiguous request.
+- `check`, `sendAgain` and `release` are Plan-owned recovery actions behind F4's single route.
+  Checked recovery receipts issue an exact step/fingerprint warning; sends and releases require
+  that current-row challenge, and never replay a whole plan or a DELETE blindly. The browser
+  session composes the handler, but no `createPlan`, goal, ceiling or Realign command is exposed.
+- Native evidence covers direct receipts, duplicate/stale zero-mutation gates, race/effort local
+  persistence and the shared fault matrix for 100 consecutive create paths. Wasm Chrome covers
+  43 browser cases, including 100-loop intent expansion and exact attestation binding. The 84-row
+  write-path parity corpus remains green.
+
 ### App — availability write foundation (slice 05 batch A, 2026-12-23)
 
 - `AvailabilityService.kt`, `SpanFields.kt`, `SpanWriteResult.kt`, `SpanCreateRecovery.kt` and

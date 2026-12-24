@@ -16,8 +16,8 @@ use serde_json::Value;
 
 use crate::browser_store::{BrowserOwnerStore, BrowserStoreError};
 use crate::session::{
-    CommandErrorV1, RecoveryActionV1, RecoveryAttestationV1, RecoveryHandler, RecoveryPortFailure,
-    RecoveryRouter,
+    CommandErrorV1, RecoveryActionV1, RecoveryAttestationV1, RecoveryChallengeV1, RecoveryHandler,
+    RecoveryPortFailure, RecoveryRouter,
 };
 
 fn recovery_error(error: BrowserStoreError) -> SpanRecoveryError {
@@ -137,7 +137,7 @@ impl RecoveryHandler for BrowserAvailabilityRecovery {
         intent: &'a PendingIntent,
         action: RecoveryActionV1,
         attestation: Option<RecoveryAttestationV1>,
-    ) -> BoxFuture<'a, Result<(), RecoveryPortFailure>> {
+    ) -> BoxFuture<'a, Result<Option<RecoveryChallengeV1>, RecoveryPortFailure>> {
         Box::pin(async move {
             let action = match action {
                 RecoveryActionV1::Check => AvailabilityRecoveryAction::Check,
@@ -154,7 +154,7 @@ impl RecoveryHandler for BrowserAvailabilityRecovery {
                 | SpanWriteResult::Changed { .. }
                 | SpanWriteResult::Gone
                 | SpanWriteResult::Removed
-                | SpanWriteResult::NotThere => Ok(()),
+                | SpanWriteResult::NotThere => Ok(None),
                 _ => Err(RecoveryPortFailure::failed()),
             }
         })

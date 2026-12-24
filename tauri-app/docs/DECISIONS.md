@@ -2277,6 +2277,36 @@ batches. Decisions:
   owner-folder partial-read path. No public bridge, adapter, Svelte state or write endpoint is
   added.
 
+## 2026-12-24 — Slice 03 batch 2: checked Plan writer and browser recovery
+
+- **Folder creation and shared details are two durable requests.** 03's replacement schema does
+  not permit omitting the folder's real athlete-local folder id. The writer first POSTs the
+  folder with no invalid description, atomically expands the journal reservation and adopts the
+  returned id, then PUTs the full folder document with the validated shared details block and
+  proves the exact description through an immediate GET read-back. Only then may it POST a workout.
+- **One seven-step progress state owns create/apply.** `Folder`, `FolderDetails`, `Workout`,
+  `Apply`, `Record`, `Remove` and `Verify` are separate typed checkpoints. Every remote step is
+  marked sent before the request; every completed or reconciled step is checkpointed before a
+  later mutation. Record, Verify and already-proven stages may continue without replay, while an
+  uncertain request remains pending unless its unique exact shape is adopted.
+- **Recovery confirmation is bound to the current exact row.** A failed Check returns a challenge
+  containing the unresolved step, whole-pending fingerprint and late-arrival warning. Plan's
+  `sendAgain` and `release` handlers require the confirmed challenge to equal the current decoded
+  journal value; `sendAgain` additionally requires an actually sent step. Release preserves
+  landed work and records a fully landed pre-Record plan when needed.
+- **Fresh removal checks retain both date and review identity.** On resume, confirmed event ids are
+  accepted only when the current workout event still belongs to the reviewed applied plan, its
+  date equals the reviewed date, and it remains on/after today's completed-event cutoff and
+  replacement week. A moved, completed, foreign or passed event is retained rather than silently
+  deleted.
+- **Production remains fail-closed and disabled.** The browser session registers only the Plan
+  recovery handler, so old pending rows can be checked; no public Plan write service/command is
+  composed or exposed. The direct native writer remains an injected service seam for this batch.
+  Tests use only the synthetic loopback and owner-local memory/IndexedDB stores.
+- **Evidence:** 100-loop shared write matrix, direct receipt and duplicate/stale zero-mutation
+  tests, hard-effort/manual-race preference persistence, exact state/matching unit tests, 43
+  headless-Chrome Wasm tests and the existing 84-row Kotlin write-path corpus pass.
+
 ## 2026-12-23 — Slice 00 F6b: exact journal mutations, recovery dispatch and write matrix
 
 - **The browser journal is a Rust-authorized IndexedDB transaction.** `BrowserOwnerStore` publishes

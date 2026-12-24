@@ -212,6 +212,7 @@ test("loading, first-read error, empty results, pending writes and lock scenario
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: tab }).click();
     await expect(page.getByRole("heading", { name: "Pending write" })).toBeVisible();
     await expect(page.getByRole("button", { name: action })).toBeDisabled();
+    if (tab === "Plan") await page.getByRole("button", { name: "Check again" }).click();
     await page.getByRole("button", { name: /I've checked intervals.icu/ }).click();
     await expect(page.getByRole("heading", { name: "Pending write" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: action })).toBeEnabled();

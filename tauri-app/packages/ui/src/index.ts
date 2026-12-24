@@ -11,7 +11,7 @@ export type { AvailabilityBridge, CalendarBridge, PlanReadBridge, ScreenBridges,
 export type { RefreshContribution, SessionBridge, SessionSnapshotV1, Unsubscribe } from "./services/adapter";
 export { ownership, ownerMembers } from "./services/ownership";
 export type {
-  Services, RecoverRequest, AppState, AppEvent, SpanEditorTarget, SpanEditorTicket,
+  Services, RecoverRequest, RecoveryChallenge, RecoveryReceipt, AppState, AppEvent, SpanEditorTarget, SpanEditorTicket,
   SpanFields, SpanSaveOperation, SpanWriteResult, DisplayPreferencePatch, CeilingEdit, SettingsSnapshot,
   TimeOffSnapshot, TimeOffState, TimeOffRow, CalendarEditCapability,
 } from "./services/types";
