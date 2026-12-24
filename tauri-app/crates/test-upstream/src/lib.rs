@@ -13,15 +13,21 @@ mod profile;
 mod server;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use handler::FakeIntervalsUpstream;
+pub use handler::{
+    upstream_request, FakeIntervalsUpstream, Faults, PauseGate, ScriptRule, UpstreamBehavior,
+    UpstreamCall, ANY_WRITE,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use model::{
-    AppliedPlan, FakeAthlete, FakeCredential, FakeOAuthGrant, Folder, SportSettings,
-    SyntheticIntervals, TrainingAvailability, UpstreamExchange, UpstreamRequest, UpstreamResponse,
-    UpstreamState, Workout, API_PREFIX, APPROVE_PATH, AUTHORIZE_PATH, DISCONNECT_PATH,
-    OAUTH_CLIENT_ID, OAUTH_TOKEN_PATH, SYNTHETIC_ECHOED_KEY,
+    Activity, AppliedPlan, Event, FakeAthlete, FakeCredential, FakeOAuthGrant, Folder, Interval,
+    SportSettings, SyntheticIntervals, TrainingAvailability, UpstreamExchange, UpstreamFailure,
+    UpstreamOptions, UpstreamRequest, UpstreamResponse, UpstreamState, WireFields, Workout,
+    API_PREFIX, APPROVE_PATH, AUTHORIZE_PATH, DISCONNECT_PATH, FAKE_ORIGIN, OAUTH_CLIENT_ID,
+    OAUTH_TOKEN_PATH, SYNTHETIC_ECHOED_KEY,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use profile::{FixedClock, TestProfile};
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::LoopbackUpstream;
+#[cfg(not(target_arch = "wasm32"))]
+pub use UpstreamFailure as UpstreamTransportFailure;

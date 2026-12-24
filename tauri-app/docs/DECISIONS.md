@@ -2177,3 +2177,36 @@ batches. Decisions:
   Two additional `wasm-pack` cases execute the athlete clock in the Wasm runtime: DST conversion
   and invalid-zone refusal from bundled data, with no timezone service or network lookup.
 
+## 2026-12-23 — Slice 00 F5b: full state, write accounting and fault scripts
+
+- **F5a's one `FakeIntervalsUpstream` remains the owner.** F5b adds activities/intervals, raw
+  wellness, overlapping calendar events, sport-setting writes, owner folders/workouts, deterministic
+  IDs, linked plan materialization and partial PUT semantics to its mutex-protected state. There is
+  no second in-memory fake or HTTP-only behavior: direct handlers and `LoopbackUpstream` share the
+  same state, request log, scripts and options.
+- **Caller-visible and landed outcomes are separate.** Every request is logged before scripts run.
+  Exchanges retain the request, final status/body or failure, the stateful handler's served status,
+  committed/landed state, completion and unknown write fields. `dropWrite` rolls back only its own
+  mutation, while land-then-error/disconnect/HTML/unreadable faults preserve it. A successful OAuth
+  approval is landed because it creates the one-use grant; approval, exchange and revoke therefore
+  still produce three landed writes.
+- **Fault composition mirrors the Kotlin chain.** Rules snapshot at request arrival, whole-match a
+  route, count `matched`/`applied` and expose `applied_to`. `Faults` includes status and rate limits,
+  transport failures, delay/pause/hang, landed failure variants, readable-body faults,
+  rollback, external edits and response-only rewrites. Write overlap uses the athlete plus
+  credential owner resource keys, and `edit` remains an external unlogged state change.
+- **Raw upstream documents are not a typed-response codec.** Typed DTO optionals still omit JSON
+  nulls, while raw wellness and folder extras retain explicit null values exactly. The fake records
+  unknown field names independently, so stricter consumers can inspect fields rather than having the
+  fake silently regenerate or repair a document.
+- **Loopback connection handling is explicitly bounded and synchronous per accepted socket.**
+  Accepted sockets are forced out of the listener's nonblocking mode, apply a five-second read and
+  handler deadline, cancel against server shutdown, and join their tracked worker. Responses retain
+  `Connection: close`; these details fix platform-dependent early `read()` failures exposed by
+  stress runs. `start_with_options` / `start_with_state_and_options` expose only test composition.
+- **The real-client boundary is covered, not mocked.** `IntervalsClient` plus `NativeTransport` has
+  4 new integration cases (7 total) for every F5b endpoint group, stateful writes, duplicate
+  read-back, retryable status/landed-loss/HTML/unreadable/disconnect/drop/external-edit failures and
+  uncertain full-folder writes. The support crate has 35 tests (9 before F5b); its integration
+  binary passed 200 parallel and 50 `--test-threads=1` runs with zero failures.
+
