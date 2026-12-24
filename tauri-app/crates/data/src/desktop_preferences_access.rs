@@ -43,6 +43,11 @@ impl DesktopPreferencesAccess {
     pub fn store(&self) -> &Arc<PreferencesStore> {
         &self.store
     }
+
+    pub fn clear_all(&self) -> BoxFuture<'_, Result<(), PreferencesAccessException>> {
+        let store = self.store.clone();
+        Box::pin(async move { spawn("clear stored preferences", move || store.clear_all()).await })
+    }
 }
 
 impl PreferencesAccess for DesktopPreferencesAccess {

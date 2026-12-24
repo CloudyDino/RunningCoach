@@ -244,6 +244,34 @@ async fn availability_resolve_span(
     Err(CommandErrorV1::unavailable())
 }
 
+/// Validate and persist an API-key connection, then publish its F3 session graph.
+#[tauri::command(rename_all = "camelCase")]
+async fn auth_connect_key(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    owner_id: String,
+    key: String,
+) -> Result<(), CommandErrorV1> {
+    runtime.auth_connect_key(owner_id, key).await
+}
+
+/// Remove the stored API-key credential and close/drain the active graph.
+#[tauri::command(rename_all = "camelCase")]
+async fn auth_logout(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    clear_local_data: bool,
+) -> Result<(), CommandErrorV1> {
+    runtime.auth_logout(clear_local_data).await
+}
+
+/// Verify, persist, and switch to a replacement API key without retaining the old graph.
+#[tauri::command(rename_all = "camelCase")]
+async fn auth_replace_key(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    key: String,
+) -> Result<(), CommandErrorV1> {
+    runtime.auth_replace_key(key).await
+}
+
 fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }
@@ -290,6 +318,9 @@ pub fn run() {
             availability_save_span,
             availability_delete_span,
             availability_resolve_span,
+            auth_connect_key,
+            auth_logout,
+            auth_replace_key,
         ])
         .run(application_context())
         .expect("error while running tauri application");
@@ -396,7 +427,10 @@ mod tests {
                 availability_open_span_editor,
                 availability_save_span,
                 availability_delete_span,
-                availability_resolve_span
+                availability_resolve_span,
+                auth_connect_key,
+                auth_logout,
+                auth_replace_key
             ])
             .build(application_context())
             .expect("test app");
@@ -430,10 +464,22 @@ mod tests {
             message.contains("not allowed") || message.contains("denied"),
             "unexpected ACL response: {message}"
         );
-        let calendar = tauri::test::get_ipc_response(&unprivileged, invoke("calendar_refresh"))
-            .expect_err("Calendar commands also require the main capability");
-        assert!(
-            calendar.to_string().contains("not allowed") || calendar.to_string().contains("denied")
-        );
+        for command in [
+            "calendar_refresh",
+            "calendar_show_month",
+            "calendar_select_folder",
+            "calendar_select_entry",
+            "auth_connect_key",
+            "auth_logout",
+            "auth_replace_key",
+        ] {
+            let denied = tauri::test::get_ipc_response(&unprivileged, invoke(command))
+                .expect_err("an unprivileged window must be denied app commands");
+            let message = denied.to_string();
+            assert!(
+                message.contains("not allowed") || message.contains("denied"),
+                "unexpected ACL response for {command}: {message}"
+            );
+        }
     }
 }

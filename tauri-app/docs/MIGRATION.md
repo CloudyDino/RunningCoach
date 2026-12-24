@@ -493,12 +493,12 @@ F6b completes the F6a owner store's journal mutation and recovery seams:
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 933 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 14 integration by default; 21 with `native-transport` (7 need it) |
-| `crates/app` | 158 unit + 18 integration (`availability_write_paths`, `write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
-| `apps/desktop` | 9 |
-| `crates/wasm-core` | 1 native; 21 Node Wasm; 37 with `browser-tests` in a real browser |
+| `crates/data` | 117 unit by default; 132 with `desktop-store` + `secret-store`; 126 with `native-transport`; 141 with all three features; 14 integration by default; 21 with `native-transport` (7 need it) |
+| `crates/app` | 174 unit + 18 integration (`availability_write_paths`, `write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
+| `apps/desktop` | 12 |
+| `crates/wasm-core` | 1 native; 23 Node Wasm; 41 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 39 native-only |
-| `packages/ui` / `web-tests` | 40 unit; Playwright 116 passed, 10 skipped |
+| `packages/ui` / `web-tests` | 40 unit; Playwright 122 passed, 28 skipped |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
 ## 2026-12-24 — Calendar read batch C (slice 04)
@@ -723,7 +723,6 @@ included.
 - No `PlanWriter`, verification runner, journal intent, recovery handler, mutation command,
   Svelte route or production write is enabled. Durable baseline updates remain owned by batch 2+
   verified write paths.
-
 ### App — availability write foundation (slice 05 batch A, 2026-12-23)
 
 - `AvailabilityService.kt`, `SpanFields.kt`, `SpanWriteResult.kt`, `SpanCreateRecovery.kt` and
@@ -737,3 +736,25 @@ included.
 - The read-only availability `CommissioningProbe` is implemented and tested but not registered;
   batch B owns enabling it with the operation. Native and Wasm command names and ACL are present,
   but return the explicit unavailable envelope and no production `AvailabilityBridge` is composed.
+### Slice 01 A1 — API-key connection lifecycle (2026-12-23)
+
+`crates/app/src/sign_in_holder.rs` ports the API-key subset of `ConnectHolder`: trimmed owner/key
+validation, owner verification, offline restore, verified-owner secret/account commit and rollback,
+ replace-key selection retention/fallback, active-write refusal, session cancellation/drain and
+ logout keep/clear. The holder uses F2's credential/account ports, F3's session lifecycle and gate,
+ F4's transports/adapters and F6a's owner-lock pending/status inspection.
+
+Desktop now owns three narrow allowlisted commands (`auth_connect_key`, `auth_logout`,
+`auth_replace_key`). Web uses a real Wasm composition around `BrowserTransport`,
+`BrowserCredentialStore`, `BrowserOwnerStore` and `SignInHolder`; clear holds the owner-library
+Web Lock from inspection through safety-data deletion. Production adapters never fall back to the
+fixture services and publish only Settings as available while later screen holders remain
+explicitly unavailable. OAuth redirects, athlete management/summaries, remembered browser
+startup beyond the A1 sign-in call and A5 journeys remain pending.
+
+The added fake-backed Playwright flow selects 6 Chromium cases against the existing
+`SyntheticIntervals` loopback server and covers connect, no-profile restore, replacement, logout
+keep/clear and pending-clear refusal. It passed in the focused gate and full 106/28 Playwright
+suite; the full set passed 100 repetitions (600 cases), and the three logout/clear cases passed
+another 100 repetitions (300 cases) after final clear-rollback hardening. Real-provider evidence,
+OAuth and the pinned combined journey remain owned by later slices.

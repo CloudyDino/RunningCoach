@@ -574,6 +574,46 @@ impl BrowserOwnerStore {
             .ok_or_else(|| BrowserStoreError::not_found(id))
     }
 
+    /// Inspects all owner data while holding the non-waiting owner lock. The returned permit is
+    /// intentionally opaque: clearing cannot be attempted after the inspection lease is lost.
+    pub(crate) async fn inspect_for_clear(
+        &self,
+    ) -> Result<BrowserClearInspection, BrowserStoreError> {
+        let lease = match self.acquire_locks(&owner_lock_set(&self.owner_id)).await {
+            Ok(lease) => lease,
+            Err(error) if error.message == "browser write lock is busy" => {
+                return Ok(BrowserClearInspection::Busy);
+            }
+            Err(error) => return Err(error),
+        };
+        match self.store_status().await? {
+            StoreStatus::LostOrUnreadable => Ok(BrowserClearInspection::LostOrUnreadable),
+            StoreStatus::Uninitialized => Ok(BrowserClearInspection::Ready(BrowserClearPermit {
+                _lease: lease,
+            })),
+            StoreStatus::Ready => {
+                let snapshot = self.valid_snapshot().await?;
+                match snapshot.intents.first() {
+                    Some(intent) => Ok(BrowserClearInspection::Pending(intent.operation.clone())),
+                    None => Ok(BrowserClearInspection::Ready(BrowserClearPermit {
+                        _lease: lease,
+                    })),
+                }
+            }
+        }
+    }
+
+    /// Deletes the owner database and marker only while the successful inspection permit is
+    /// alive. Releasing happens after the composite host operation has settled.
+    pub(crate) async fn delete_after_inspection(&self) -> Result<(), BrowserStoreError> {
+        let promise = delete_owner_safety_data(&self.database_name, &self.marker_key)
+            .map_err(|_| BrowserStoreError::unavailable("could not clear browser safety data"))?;
+        JsFuture::from(promise)
+            .await
+            .map_err(|_| BrowserStoreError::unavailable("could not clear browser safety data"))?;
+        Ok(())
+    }
+
     async fn load_scoped_value(
         &self,
         scope: &ResourceSet,
@@ -1022,6 +1062,17 @@ impl Drop for LockLease {
     fn drop(&mut self) {
         let _ = self.release.call0(&JsValue::UNDEFINED);
     }
+}
+
+pub(crate) struct BrowserClearPermit {
+    _lease: LockLease,
+}
+
+pub(crate) enum BrowserClearInspection {
+    Ready(BrowserClearPermit),
+    Busy,
+    Pending(String),
+    LostOrUnreadable,
 }
 
 enum Inspection {
@@ -1602,6 +1653,27 @@ export function replaceOwnerState(
     };
   });
 }
+
+export function deleteOwnerSafetyData(name, markerKey) {
+  if (!globalThis.indexedDB) return Promise.reject(new Error("IndexedDB unavailable"));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onerror = () => reject(new Error("browser database cannot be deleted"));
+    request.onblocked = () => reject(new Error("browser database deletion is blocked"));
+    request.onsuccess = () => {
+      try {
+        globalThis.localStorage.removeItem(markerKey);
+        if (globalThis.localStorage.getItem(markerKey) !== null) {
+          reject(new Error("browser owner marker cannot be cleared"));
+          return;
+        }
+        resolve(true);
+      } catch (_) {
+        reject(new Error("browser owner marker cannot be cleared"));
+      }
+    };
+  });
+}
 "#)]
 extern "C" {
     #[wasm_bindgen(js_name = readOwnerMarker, catch)]
@@ -1646,6 +1718,9 @@ extern "C" {
         validate_state: &Function,
         intent_conflicts: &Function,
     ) -> Result<Promise, JsValue>;
+
+    #[wasm_bindgen(js_name = deleteOwnerSafetyData, catch)]
+    fn delete_owner_safety_data(name: &str, marker_key: &str) -> Result<Promise, JsValue>;
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-tests"))]
@@ -1781,6 +1856,88 @@ mod browser_tests {
             .commission(CommissioningEvidence::StartNewSafetyHistory)
             .await
             .is_err());
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn clear_inspection_holds_the_owner_lock_through_atomic_deletion() {
+        let owner = owner("clear-ready");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let BrowserClearInspection::Ready(permit) =
+            store.inspect_for_clear().await.expect("inspection")
+        else {
+            panic!("clear must be ready");
+        };
+        let lock = owner_lock_set(&owner);
+        assert!(!JsFuture::from(
+            try_owner_lock_in_iframe(lock.first().unwrap()).expect("iframe lock")
+        )
+        .await
+        .unwrap()
+        .as_bool()
+        .unwrap());
+        let _held = permit;
+        store.delete_after_inspection().await.expect("delete");
+        assert!(!read_owner_marker(&store.marker_key).unwrap());
+        assert!(matches!(
+            store.store_status().await.unwrap(),
+            StoreStatus::Uninitialized
+        ));
+        drop(_held);
+        assert!(JsFuture::from(
+            try_owner_lock_in_iframe(lock.first().unwrap()).expect("iframe lock")
+        )
+        .await
+        .unwrap()
+        .as_bool()
+        .unwrap());
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn clear_inspection_reports_pending_and_busy_without_deleting() {
+        let owner = owner("clear-blocked");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let intent = PendingIntent {
+            schema_version: CURRENT_INTENT_SCHEMA,
+            id: "intent-clear".to_string(),
+            operation: "move workout".to_string(),
+            details: json!({"schemaVersion": 1}),
+            resources: ResourceSet::new([Resource::Exclusive]),
+        };
+        JsFuture::from(
+            put_owner_intent(
+                &store.database_name,
+                &intent.id,
+                &serde_json::to_string(&intent).expect("intent"),
+            )
+            .expect("put"),
+        )
+        .await
+        .expect("put intent");
+        assert!(matches!(
+            store.inspect_for_clear().await.expect("inspection"),
+            BrowserClearInspection::Pending(operation) if operation == "move workout"
+        ));
+        let _lease = store
+            .acquire_locks(&owner_lock_set(&owner))
+            .await
+            .expect("owner lock");
+        assert!(matches!(
+            store.inspect_for_clear().await.expect("inspection"),
+            BrowserClearInspection::Busy
+        ));
+        assert_eq!(StoreStatus::Ready, store.store_status().await.unwrap());
         cleanup(&owner).await;
     }
 

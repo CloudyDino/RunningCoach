@@ -126,6 +126,42 @@ pub struct SessionSnapshotV1 {
     pub in_flight_athletes: Vec<String>,
     pub finished_writes: u64,
     pub calendar: Option<CalendarStateV1>,
+    pub auth: AuthSnapshotV1,
+    pub athlete_names: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthSnapshotV1 {
+    pub starting: bool,
+    pub saving: bool,
+    pub replacing_key: bool,
+    pub logging_out: bool,
+    pub owner_id: String,
+    pub remember: bool,
+    pub key_replaced: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_error: Option<String>,
+    pub can_logout_keep: bool,
+}
+
+impl Default for AuthSnapshotV1 {
+    fn default() -> Self {
+        Self {
+            starting: true,
+            saving: false,
+            replacing_key: false,
+            logging_out: false,
+            owner_id: String::new(),
+            remember: false,
+            key_replaced: false,
+            error: None,
+            key_error: None,
+            can_logout_keep: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,7 +334,10 @@ struct SessionCore {
     listeners: RefCell<BTreeMap<u32, Function>>,
     disposed: Cell<bool>,
     recovery: RefCell<Rc<RecoveryRouter>>,
+    auth_source: RefCell<Option<AuthSource>>,
 }
+
+type AuthSource = Rc<dyn Fn() -> (AuthSnapshotV1, BTreeMap<String, String>)>;
 
 impl SessionCore {
     fn new(recovery: Rc<RecoveryRouter>) -> Rc<Self> {
@@ -311,6 +350,7 @@ impl SessionCore {
             listeners: RefCell::new(BTreeMap::new()),
             disposed: Cell::new(false),
             recovery: RefCell::new(recovery),
+            auth_source: RefCell::new(None),
         })
     }
 
@@ -354,6 +394,12 @@ impl SessionCore {
     }
 
     fn snapshot_at(&self, revision: u64) -> Result<SessionSnapshotV1, CommandErrorV1> {
+        let (auth, athlete_names) = self
+            .auth_source
+            .borrow()
+            .as_ref()
+            .map(|source| source())
+            .unwrap_or_default();
         let graph = self.graph.borrow();
         if let Some(graph) = graph.as_ref() {
             Ok(SessionSnapshotV1 {
@@ -369,6 +415,8 @@ impl SessionCore {
                 in_flight_athletes: graph.writes.in_flight().into_iter().collect(),
                 finished_writes: graph.writes.finished_writes(),
                 calendar: graph.slots.calendar.get().map(CalendarHolder::snapshot),
+                auth,
+                athlete_names,
             })
         } else {
             Ok(SessionSnapshotV1 {
@@ -377,13 +425,15 @@ impl SessionCore {
                 generation: 0,
                 availability: self.availability.borrow().clone(),
                 connection_status: ConnectionStatusV1::Disconnected,
-                owner_id: None,
+                owner_id: (!auth.owner_id.trim().is_empty()).then(|| auth.owner_id.clone()),
                 athlete_ids: Vec::new(),
                 selected_athlete_id: None,
                 selection_epoch: None,
                 in_flight_athletes: Vec::new(),
                 finished_writes: 0,
                 calendar: None,
+                auth,
+                athlete_names,
             })
         }
     }
@@ -405,13 +455,15 @@ impl SessionCore {
                     in_flight_athletes: Vec::new(),
                     finished_writes: 0,
                     calendar: None,
+                    auth: AuthSnapshotV1::default(),
+                    athlete_names: BTreeMap::new(),
                 });
         }
         self.revision.set(self.revision.get().wrapping_add(1));
         let snapshot = self
             .snapshot_at(self.revision.get())
             .expect("undisposed session snapshots are representable");
-        if let Ok(value) = serde_wasm_bindgen::to_value(&snapshot) {
+        if let Ok(value) = snapshot_to_js(&snapshot) {
             let listeners = self
                 .listeners
                 .borrow()
@@ -455,6 +507,13 @@ impl SessionCore {
             .ok_or_else(CommandErrorV1::unavailable)
     }
 
+    fn detach_graph(&self) {
+        self.subscriptions.borrow_mut().take();
+        self.graph.borrow_mut().take();
+        *self.availability.borrow_mut() = SessionAvailabilityV1::Disconnected;
+        self.publish();
+    }
+
     async fn recover(
         &self,
         request: RecoverRequestV1,
@@ -492,9 +551,7 @@ impl SessionHandle {
     pub fn snapshot(&self) -> Result<JsValue, JsValue> {
         self.core
             .snapshot()
-            .and_then(|snapshot| {
-                serde_wasm_bindgen::to_value(&snapshot).map_err(|_| CommandErrorV1::failed())
-            })
+            .and_then(|snapshot| snapshot_to_js(&snapshot).map_err(|_| CommandErrorV1::failed()))
             .map_err(export_error)
     }
 
@@ -589,9 +646,7 @@ impl Drop for SessionSubscription {
 pub fn session_snapshot() -> Result<JsValue, JsValue> {
     SESSION_CORE.with(|core| {
         core.snapshot()
-            .and_then(|snapshot| {
-                serde_wasm_bindgen::to_value(&snapshot).map_err(|_| CommandErrorV1::failed())
-            })
+            .and_then(|snapshot| snapshot_to_js(&snapshot).map_err(|_| CommandErrorV1::failed()))
             .map_err(export_error)
     })
 }
@@ -769,6 +824,31 @@ fn export_calendar_error(error: CalendarCommandErrorV1) -> JsValue {
     serde_wasm_bindgen::to_value(&error).unwrap_or_else(|_| JsValue::from_str(&error.message))
 }
 
+pub(crate) fn attach_graph(graph: Rc<CalendarGraph>) {
+    SESSION_CORE.with(|core| core.attach_graph(graph));
+}
+
+pub(crate) fn detach_graph() {
+    SESSION_CORE.with(|core| core.detach_graph());
+}
+
+pub(crate) fn set_auth_source(source: Rc<dyn Fn() -> (AuthSnapshotV1, BTreeMap<String, String>)>) {
+    SESSION_CORE.with(|core| {
+        *core.auth_source.borrow_mut() = Some(source);
+        core.publish();
+    });
+}
+
+fn snapshot_to_js(snapshot: &SessionSnapshotV1) -> Result<JsValue, serde_wasm_bindgen::Error> {
+    snapshot.serialize(&serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true))
+}
+
+pub(crate) fn publish() {
+    SESSION_CORE.with(|core| {
+        core.publish();
+    });
+}
+
 fn map_status(status: ConnectionStatus) -> ConnectionStatusV1 {
     match status {
         ConnectionStatus::Unknown => ConnectionStatusV1::Unknown,
@@ -850,6 +930,17 @@ mod tests {
         assert!(Reflect::get(&value, &JsValue::from_str("credentials"))
             .unwrap()
             .is_undefined());
+        let auth = Reflect::get(&value, &JsValue::from_str("auth")).unwrap();
+        assert!(Reflect::get(&auth, &JsValue::from_str("starting"))
+            .unwrap()
+            .as_bool()
+            .unwrap());
+        assert!(Reflect::get(&auth, &JsValue::from_str("key"))
+            .unwrap()
+            .is_undefined());
+        assert!(Reflect::get(&value, &JsValue::from_str("athleteNames"))
+            .unwrap()
+            .is_object());
         handle.dispose();
         let error: CommandErrorV1 =
             serde_wasm_bindgen::from_value(handle.snapshot().expect_err("disposed"))

@@ -2429,6 +2429,42 @@ batches. Decisions:
   `plan-details` operation can be registered enabled or disabled. Browser commissioning refuses an
   enabled operation without this probe and reaches `Ready` only after the registered no-artifact
   probe runs. Plan writes remain disabled.
+## 2026-12-23 — Slice 01 A1: API-key connection lifecycle
+
+- **`SignInHolder` is the only A1 state machine.** Its injected `ConnectPlatform` supplies F2
+  credentials/account metadata, the existing `IntervalsClient`, F3 sessions, cancellation/drain,
+  and an opaque clear-inspection permit. `ApiKeyInput` and every published error/state shape keep
+  credential material out of `Debug`, snapshots and messages. API-key connect verifies the owner
+  profile before writing a secret, persists the account after the secret and rolls that secret back
+  when the account commit fails. Restore never performs a network read.
+- **Replace and logout retain the existing gate on failure.** Active writes refuse both transitions;
+  replacement reopens the unchanged session after a failed profile/store/session handoff, retains a
+  still-readable selected athlete and otherwise falls back to the owner. Logout closes the gate,
+  then either keeps the account/history or uses a platform clear inspection before any deletion.
+- **Clear is a lock-held composite on web.** `inspect_for_clear` takes the non-waiting
+  owner-library Web Lock, reads `status` and every pending intent, and returns an opaque permit only
+  for `Ready` or `Uninitialized` with no pending work. Busy, pending and `LostOrUnreadable` all
+  reopen the gate and offer logout-and-keep. The permit remains alive through owner DB/marker
+  deletion; account, remember and display data are cleared only on the successful clear path.
+  Desktop has no journal, so its corresponding inspection is ready and the normal F2 account
+  replacement clears `state.json`.
+- **The production UI receives a truthful unavailable shell.** The F4 flat session DTO is mapped by
+  `AdapterServices` into account/auth state plus explicit unavailable read services. Only Settings
+  is advertised as a real tab in this batch; later screens do not receive fixture data. Tauri
+  exposes `auth_connect_key`, `auth_logout` and `auth_replace_key`; Wasm exports matching intents
+  and both adapters publish sanitized auth state through the existing subscription.
+- **The real-browser flow uses the one test upstream.** A test-only `browser-tests` Wasm export
+  compiles in a validated loopback `/api/v1` URL; production Wasm exposes only the normal
+  production composition. Playwright owns the existing `SyntheticIntervals` loopback process, not
+  a second fake or request interception, and a dedicated Vite CSP widens `connect-src` only in
+  that test build. The selected Chromium spec ran 6 cases and all 6 passed 100 repetitions (600
+  cases); after the final clear-rollback hardening, its three logout/clear cases passed another
+  100 repetitions each (300 cases). The existing A5 combined OAuth/remember/athlete-switch
+  journey is untouched.
+- **Counts:** app unit tests 107 → 123 (+16 A1 holder cases), desktop-store data gained one
+  whole-state clear case, desktop 8 → 11, Wasm Node 19 → 21 and browser 27 → 31. The A1
+  Playwright file adds 6 selected Chromium cases; the full suite is 106 passed / 28 skipped
+  because the real-Wasm file intentionally selects Chromium.
 
 ## 2026-12-23 — Slice 05 A: shared availability write foundation
 

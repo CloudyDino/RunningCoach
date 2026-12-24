@@ -32,6 +32,16 @@ export interface BrowserAccountRecord extends BrowserAccount {
   pending?: StoredSecret;
 }
 
+export interface BrowserCredentialPort {
+  locationLabel(): string;
+  remember(): boolean;
+  readSecret(account: string): string | null;
+  writeSecret(account: string, secret: string): void;
+  deleteSecret(account: string): void;
+  loadAccount(): BrowserAccount;
+  saveAccount(account: BrowserAccount): BrowserAccount;
+}
+
 function blankAccount(): BrowserAccount {
   return { ownerId: null, coachedIds: [], names: {}, oauth: false };
 }
@@ -130,6 +140,18 @@ export class BrowserCredentialStore {
     private readonly session: KeyValueStore,
     private readonly persistent: KeyValueStore,
   ) {}
+
+  wasmPort(): BrowserCredentialPort {
+    return {
+      locationLabel: () => this.locationLabel,
+      remember: () => this.remember,
+      readSecret: account => this.read(account),
+      writeSecret: (account, secret) => this.write(account, secret),
+      deleteSecret: account => this.delete(account),
+      loadAccount: () => this.loadAccount(),
+      saveAccount: account => this.updateAccount(() => account),
+    };
+  }
 
   get remember(): boolean {
     return storageRead(this.persistent, REMEMBER_KEY) === "true";

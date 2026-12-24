@@ -6,8 +6,6 @@ use std::time::Duration;
 
 use chrono::Utc;
 use runningcoach_app::app_events::Unsubscribe;
-use runningcoach_app::athlete_reads::AthleteReads;
-use runningcoach_app::athlete_selection::AthleteSelection;
 use runningcoach_app::calendar_holder::{
     CalendarCommandErrorV1, CalendarHolder, CalendarSelectEntryRequestV1,
     CalendarSelectFolderRequestV1, CalendarShowMonthRequestV1,
@@ -16,19 +14,27 @@ use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1}
 use runningcoach_app::connected_session::ConnectedSession;
 use runningcoach_app::preferences_services::PreferencesServices;
 use runningcoach_app::session_graph::{ServiceSlot, SessionGraph, SessionGraphSlots};
+use runningcoach_app::sign_in_holder::{
+    ApiKeyInput, AuthError, AuthErrorKind, ClearInspection, ClearInspectionPermit, ConnectPlatform,
+    SignInHolder,
+};
 use runningcoach_app::write_coordinator::{WriteCoordinator, WriteState, WriteSubscription};
 use runningcoach_app::{app_session::AppSession, app_session::SessionPolicy};
-use runningcoach_data::credentials::{SecretStoreAccess, API_KEY_ACCOUNT, OAUTH_TOKEN_ACCOUNT};
+use runningcoach_data::credentials::{Secret, SecretStoreAccess, SecretStoreException};
 use runningcoach_data::desktop_preferences_access::DesktopCredentialPorts;
 use runningcoach_data::intervals_auth::{ApiCredentials, ConnectionStatus};
 use runningcoach_data::intervals_client::{IntervalsClient, BASE_URL};
 use runningcoach_data::maybe_send::BoxFuture;
 use runningcoach_data::native_transport::{NativePlatform, NativeTransport};
 use runningcoach_data::pending_intent::PendingIntent;
-use runningcoach_data::preferences_access::{PreferencesAccess, PreferencesStartupSnapshot};
+use runningcoach_data::preference_records::AppPreferences;
+use runningcoach_data::preferences_access::{
+    AccountPreferencesAccess, PreferencesAccess, PreferencesAccessException,
+};
 use runningcoach_data::secret_store::KeyringSecretStore;
-use runningcoach_data::transport_platform::TransportFailure;
-use runningcoach_domain::workout_model::DistanceUnit;
+use runningcoach_data::transport_platform::{
+    Transport, TransportFailure, TransportRequest, TransportResponse,
+};
 use serde::{Deserialize, Serialize};
 
 pub const SESSION_STATE_EVENT: &str = "runningcoach:session-state";
@@ -87,6 +93,31 @@ impl CommandErrorV1 {
             message: "The recovery action did not complete.".to_string(),
         }
     }
+
+    fn auth(error: AuthError) -> Self {
+        let code = match error.kind {
+            AuthErrorKind::InvalidInput => "INVALID_INPUT",
+            AuthErrorKind::Busy => "BUSY",
+            AuthErrorKind::Cancelled => "CANCELLED",
+            AuthErrorKind::WrongOwner => "WRONG_OWNER",
+            AuthErrorKind::Unauthorized => "UNAUTHORIZED",
+            AuthErrorKind::Forbidden => "FORBIDDEN",
+            AuthErrorKind::NotFound => "NOT_FOUND",
+            AuthErrorKind::Network => "NETWORK",
+            AuthErrorKind::Storage => "STORAGE",
+            AuthErrorKind::Persistence => "PERSISTENCE",
+            AuthErrorKind::PersistenceRisk => "PERSISTENCE_RISK",
+            AuthErrorKind::ActiveWrite => "ACTIVE_WRITE",
+            AuthErrorKind::ClearBusy => "CLEAR_BUSY",
+            AuthErrorKind::ClearPending => "CLEAR_PENDING",
+            AuthErrorKind::ClearLostOrUnreadable => "CLEAR_LOST_OR_UNREADABLE",
+            AuthErrorKind::DeleteFailed => "DELETE_FAILED",
+        };
+        Self {
+            code: code.to_string(),
+            message: error.message,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +140,24 @@ pub enum ConnectionStatusV1 {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AuthSnapshotV1 {
+    pub starting: bool,
+    pub saving: bool,
+    pub replacing_key: bool,
+    pub logging_out: bool,
+    pub owner_id: String,
+    pub remember: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_error: Option<String>,
+    pub key_replaced: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_logout_keep: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionSnapshotV1 {
     pub schema_version: u32,
     pub revision: u64,
@@ -122,6 +171,8 @@ pub struct SessionSnapshotV1 {
     pub in_flight_athletes: Vec<String>,
     pub finished_writes: u64,
     pub calendar: Option<CalendarStateV1>,
+    pub auth: AuthSnapshotV1,
+    pub athlete_names: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,12 +345,226 @@ struct RuntimeSession {
 
 type SnapshotPublisher = dyn Fn(SessionSnapshotV1) + Send + Sync + 'static;
 
+struct SharedNativeTransport(Option<Arc<NativeTransport>>);
+
+impl Transport for SharedNativeTransport {
+    fn send<'a>(
+        &'a self,
+        request: &'a TransportRequest<'a>,
+    ) -> BoxFuture<'a, Result<TransportResponse, TransportFailure>> {
+        match &self.0 {
+            Some(transport) => transport.send(request),
+            None => Box::pin(std::future::ready(Err(TransportFailure {
+                kind: "Unavailable".to_string(),
+                message: "the native transport is unavailable".to_string(),
+            }))),
+        }
+    }
+}
+
+struct DesktopConnectPlatform {
+    ports: DesktopConnectPorts,
+    transport: Option<Arc<NativeTransport>>,
+}
+
+enum DesktopConnectPorts {
+    Desktop(Arc<DesktopCredentialPorts<KeyringSecretStore>>),
+    Unavailable(Arc<UnavailableConnectPorts>),
+}
+
+impl DesktopConnectPlatform {
+    fn production(
+        ports: Arc<DesktopCredentialPorts<KeyringSecretStore>>,
+        transport: Option<NativeTransport>,
+    ) -> Self {
+        Self {
+            ports: DesktopConnectPorts::Desktop(ports),
+            transport: transport.map(Arc::new),
+        }
+    }
+
+    fn disconnected() -> Self {
+        Self {
+            ports: DesktopConnectPorts::Unavailable(Arc::new(UnavailableConnectPorts)),
+            transport: None,
+        }
+    }
+}
+
+struct DesktopClearPermit;
+
+impl ClearInspectionPermit for DesktopClearPermit {}
+
+impl ConnectPlatform<AppSession> for DesktopConnectPlatform {
+    fn secret_store(&self) -> &dyn SecretStoreAccess {
+        match &self.ports {
+            DesktopConnectPorts::Desktop(ports) => ports.secret_store(),
+            DesktopConnectPorts::Unavailable(ports) => ports.as_ref(),
+        }
+    }
+
+    fn account_preferences(&self) -> &dyn AccountPreferencesAccess {
+        match &self.ports {
+            DesktopConnectPorts::Desktop(ports) => ports.preferences().as_ref(),
+            DesktopConnectPorts::Unavailable(ports) => ports.as_ref(),
+        }
+    }
+
+    fn client_for(&self, credentials: ApiCredentials) -> Arc<IntervalsClient> {
+        Arc::new(IntervalsClient::new(
+            Box::new(SharedNativeTransport(self.transport.clone())),
+            credentials,
+            BASE_URL.to_string(),
+            Box::new(|millis| Box::pin(tokio::time::sleep(Duration::from_millis(millis)))),
+            Box::new(|_| {}),
+            Box::new(NativePlatform),
+        ))
+    }
+
+    fn open_session(
+        &self,
+        client: Arc<IntervalsClient>,
+        owner_id: String,
+        athlete_ids: Vec<String>,
+    ) -> Arc<AppSession> {
+        runningcoach_app::sign_in_holder::new_app_session(
+            client,
+            &owner_id,
+            athlete_ids,
+            Arc::new(WriteCoordinator::new()),
+            PreferencesServices::new(match &self.ports {
+                DesktopConnectPorts::Desktop(ports) => ports.preferences().clone(),
+                DesktopConnectPorts::Unavailable(ports) => ports.clone(),
+            }),
+            Utc::now,
+            local_device_date,
+            SessionPolicy::default(),
+            None,
+        )
+        .expect("the holder supplied a valid owner and athlete roster")
+    }
+
+    fn close_and_drain<'a>(&'a self, session: &'a AppSession) -> BoxFuture<'a, bool> {
+        Box::pin(session.close_and_drain())
+    }
+
+    fn inspect_clear(&self, _owner_id: &str) -> BoxFuture<'_, Result<ClearInspection, AuthError>> {
+        Box::pin(std::future::ready(Ok(ClearInspection::Ready(Box::new(
+            DesktopClearPermit,
+        )))))
+    }
+
+    fn delete_safety_data<'a>(
+        &'a self,
+        _owner_id: &'a str,
+        _permit: Box<dyn ClearInspectionPermit>,
+    ) -> BoxFuture<'a, Result<(), AuthError>> {
+        match &self.ports {
+            DesktopConnectPorts::Desktop(ports) => Box::pin(async move {
+                ports
+                    .preferences()
+                    .clear_all()
+                    .await
+                    .map_err(|_| AuthError {
+                        kind: AuthErrorKind::DeleteFailed,
+                        message: "Local application data could not be cleared.".to_string(),
+                        can_logout_keep: true,
+                    })
+            }),
+            DesktopConnectPorts::Unavailable(_) => Box::pin(std::future::ready(Err(AuthError {
+                kind: AuthErrorKind::DeleteFailed,
+                message: "Local application data could not be cleared.".to_string(),
+                can_logout_keep: true,
+            }))),
+        }
+    }
+}
+
+struct UnavailableConnectPorts;
+
+impl SecretStoreAccess for UnavailableConnectPorts {
+    fn location_label(&self) -> String {
+        "unavailable".to_string()
+    }
+
+    fn read(&self, _account: &str) -> BoxFuture<'_, Result<Option<String>, SecretStoreException>> {
+        Box::pin(std::future::ready(Err(SecretStoreException::new(
+            "the desktop credential store is unavailable".to_string(),
+            None,
+        ))))
+    }
+
+    fn write(
+        &self,
+        _account: &str,
+        _secret: Secret,
+    ) -> BoxFuture<'_, Result<(), SecretStoreException>> {
+        Box::pin(std::future::ready(Err(SecretStoreException::new(
+            "the desktop credential store is unavailable".to_string(),
+            None,
+        ))))
+    }
+
+    fn delete(&self, _account: &str) -> BoxFuture<'_, Result<(), SecretStoreException>> {
+        Box::pin(std::future::ready(Err(SecretStoreException::new(
+            "the desktop credential store is unavailable".to_string(),
+            None,
+        ))))
+    }
+}
+
+impl AccountPreferencesAccess for UnavailableConnectPorts {
+    fn load_account(&self) -> BoxFuture<'_, Result<AppPreferences, PreferencesAccessException>> {
+        Box::pin(std::future::ready(Ok(AppPreferences::default())))
+    }
+
+    fn update_account(
+        &self,
+        _transform: runningcoach_data::preferences_access::SharedPreferencesTransform,
+    ) -> BoxFuture<'_, Result<AppPreferences, PreferencesAccessException>> {
+        Box::pin(std::future::ready(Err(
+            PreferencesAccessException::without_cause(
+                "the desktop preferences store is unavailable",
+                false,
+            ),
+        )))
+    }
+}
+
+impl PreferencesAccess for UnavailableConnectPorts {
+    fn load_scoped<'a>(
+        &'a self,
+        _resources: &'a runningcoach_data::reservation::ResourceSet,
+    ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+        Box::pin(std::future::ready(Err(
+            PreferencesAccessException::without_cause(
+                "the desktop preferences store is unavailable",
+                false,
+            ),
+        )))
+    }
+
+    fn update_scoped<'a>(
+        &'a self,
+        _resources: &'a runningcoach_data::reservation::ResourceSet,
+        _transform: runningcoach_data::preferences_access::SharedPreferencesTransform,
+    ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+        Box::pin(std::future::ready(Err(
+            PreferencesAccessException::without_cause(
+                "the desktop preferences store is unavailable",
+                false,
+            ),
+        )))
+    }
+}
+
 struct RuntimeInner {
     session: RwLock<RuntimeSession>,
     revision: AtomicU64,
     publisher: Mutex<Option<Arc<SnapshotPublisher>>>,
     recovery: Arc<RecoveryRouter>,
     credential_ports: Option<Arc<DesktopCredentialPorts<KeyringSecretStore>>>,
+    sign_in: Arc<SignInHolder<AppSession>>,
 }
 
 #[derive(Clone)]
@@ -309,7 +574,11 @@ pub struct ApplicationRuntime {
 
 impl ApplicationRuntime {
     pub fn disconnected() -> Self {
-        Self::new(None, Arc::new(RecoveryRouter::default()))
+        Self::new(
+            None,
+            Arc::new(RecoveryRouter::default()),
+            Arc::new(DesktopConnectPlatform::disconnected()),
+        )
     }
 
     #[cfg(test)]
@@ -317,7 +586,11 @@ impl ApplicationRuntime {
         recovery: Arc<RecoveryRouter>,
         graph: Option<Arc<CalendarGraph>>,
     ) -> Self {
-        let runtime = Self::new(None, recovery);
+        let runtime = Self::new(
+            None,
+            recovery,
+            Arc::new(DesktopConnectPlatform::disconnected()),
+        );
         if let Some(graph) = graph {
             runtime.attach_graph(graph);
         }
@@ -327,6 +600,7 @@ impl ApplicationRuntime {
     fn new(
         credential_ports: Option<Arc<DesktopCredentialPorts<KeyringSecretStore>>>,
         recovery: Arc<RecoveryRouter>,
+        platform: Arc<dyn ConnectPlatform<AppSession>>,
     ) -> Self {
         Self {
             inner: Arc::new(RuntimeInner {
@@ -339,6 +613,7 @@ impl ApplicationRuntime {
                 publisher: Mutex::new(None),
                 recovery,
                 credential_ports,
+                sign_in: Arc::new(SignInHolder::new(platform)),
             }),
         }
     }
@@ -348,77 +623,106 @@ impl ApplicationRuntime {
         transport: Result<NativeTransport, TransportFailure>,
     ) -> Self {
         let credential_ports = Arc::new(credential_ports);
-        let runtime = Self::new(
-            Some(Arc::clone(&credential_ports)),
-            Arc::new(RecoveryRouter::default()),
-        );
-        let Ok(transport) = transport else {
-            runtime.mark_unavailable();
-            return runtime;
-        };
-        let preferences = credential_ports.preferences();
-        let Ok(stored) = preferences.load_startup().await else {
-            runtime.mark_unavailable();
-            return runtime;
-        };
-        let Some(owner_id) = stored.owner_athlete_id.filter(|id| !id.trim().is_empty()) else {
-            return runtime;
-        };
-        let account = if stored.oauth_sign_in {
-            OAUTH_TOKEN_ACCOUNT
-        } else {
-            API_KEY_ACCOUNT
-        };
-        let secret = match credential_ports.secret_store().read(account).await {
-            Ok(Some(secret)) if !secret.trim().is_empty() => secret,
-            _ => {
+        let transport = match transport {
+            Ok(transport) => Some(transport),
+            Err(_) => {
+                let runtime = Self::new(
+                    Some(Arc::clone(&credential_ports)),
+                    Arc::new(RecoveryRouter::default()),
+                    Arc::new(DesktopConnectPlatform::production(
+                        Arc::clone(&credential_ports),
+                        None,
+                    )),
+                );
                 runtime.mark_unavailable();
                 return runtime;
             }
         };
-        let athletes =
-            AthleteSelection::athlete_ids_from(&owner_id, stored.coached_athlete_ids.iter());
-        let client = Arc::new(IntervalsClient::new(
-            Box::new(transport),
-            ApiCredentials::new(secret, stored.oauth_sign_in),
-            BASE_URL.to_string(),
-            Box::new(|millis| Box::pin(tokio::time::sleep(Duration::from_millis(millis)))),
-            Box::new(|_| {}),
-            Box::new(NativePlatform),
-        ));
-        let Ok(reads) =
-            AthleteReads::try_new(client, &owner_id, athletes, Utc::now, local_device_date)
-        else {
+        let runtime = Self::new(
+            Some(Arc::clone(&credential_ports)),
+            Arc::new(RecoveryRouter::default()),
+            Arc::new(DesktopConnectPlatform::production(
+                Arc::clone(&credential_ports),
+                transport,
+            )),
+        );
+        if runtime.inner.sign_in.restore().await.is_err() {
             runtime.mark_unavailable();
-            return runtime;
-        };
-        let unit = match stored.display.units.as_deref() {
-            Some("MILES") => Some(DistanceUnit::MI),
-            Some("KILOMETRES") => Some(DistanceUnit::KM),
-            _ => None,
-        };
-        let preferences_access: Arc<dyn PreferencesAccess> = preferences.clone();
-        let session = Arc::new(AppSession::new(
-            reads,
-            Arc::new(WriteCoordinator::new()),
-            PreferencesServices::new(preferences_access),
-            Utc::now,
-            local_device_date,
-            SessionPolicy::default(),
-            unit,
-        ));
-        let calendar = Arc::new(CalendarHolder::from_session(Arc::clone(&session)));
-        let slots = CalendarGraphSlots {
-            calendar: ServiceSlot::registered(Arc::clone(&calendar)),
-            ..Default::default()
-        };
-        let graph = SessionGraph::new(session).with_typed_slots(slots);
-        runtime.attach_graph(Arc::new(graph));
+        }
+        if let Some(session) = runtime.inner.sign_in.state().session {
+            runtime.attach_graph(Arc::new(calendar_graph(session)));
+        }
         runtime
     }
 
     pub fn credential_ports(&self) -> Option<Arc<DesktopCredentialPorts<KeyringSecretStore>>> {
         self.inner.credential_ports.clone()
+    }
+
+    pub async fn auth_connect_key(
+        &self,
+        owner_id: String,
+        key: String,
+    ) -> Result<(), CommandErrorV1> {
+        let result = self
+            .inner
+            .sign_in
+            .connect_key(ApiKeyInput {
+                owner_id,
+                key: Secret::new(key),
+            })
+            .await;
+        self.sync_auth_graph();
+        result.map_err(CommandErrorV1::auth)
+    }
+
+    pub async fn auth_logout(&self, clear_local_data: bool) -> Result<(), CommandErrorV1> {
+        let result = self.inner.sign_in.logout(clear_local_data).await;
+        self.sync_auth_graph();
+        result.map_err(CommandErrorV1::auth)
+    }
+
+    pub async fn auth_replace_key(&self, key: String) -> Result<(), CommandErrorV1> {
+        let result = self.inner.sign_in.replace_key(Secret::new(key)).await;
+        self.sync_auth_graph();
+        result.map_err(CommandErrorV1::auth)
+    }
+
+    fn sync_auth_graph(&self) {
+        let session = self.inner.sign_in.state().session;
+        let replace = session.as_ref().is_some_and(|session| {
+            read_lock(&self.inner.session)
+                .graph
+                .as_ref()
+                .is_some_and(|graph| !Arc::ptr_eq(&graph.session, session))
+        });
+        if let Some(session) = session {
+            let absent = read_lock(&self.inner.session).graph.is_none();
+            if absent || replace {
+                self.attach_graph(Arc::new(calendar_graph(session)));
+            } else {
+                self.publish();
+            }
+        } else {
+            if !self.detach_graph() {
+                self.publish();
+            }
+        }
+    }
+
+    fn detach_graph(&self) -> bool {
+        let changed = {
+            let mut state = write_lock(&self.inner.session);
+            let changed = state.graph.is_some();
+            state.graph = None;
+            state.subscriptions = None;
+            state.availability = SessionAvailabilityV1::Disconnected;
+            changed
+        };
+        if changed {
+            self.publish();
+        }
+        changed
     }
 
     pub fn register_recovery_handler(
@@ -524,6 +828,27 @@ impl ApplicationRuntime {
 
     fn snapshot_at(&self, revision: u64) -> SessionSnapshotV1 {
         let state = read_lock(&self.inner.session);
+        let sign_in = self.inner.sign_in.state();
+        let auth = AuthSnapshotV1 {
+            starting: sign_in.starting,
+            saving: sign_in.saving,
+            replacing_key: sign_in.replacing_key,
+            logging_out: sign_in.logging_out,
+            owner_id: sign_in.owner_id.clone(),
+            remember: false,
+            error: sign_in.error.as_ref().map(|error| error.message.clone()),
+            key_error: sign_in
+                .key_error
+                .as_ref()
+                .map(|error| error.message.clone()),
+            key_replaced: sign_in.key_replaced,
+            can_logout_keep: sign_in
+                .error
+                .as_ref()
+                .or(sign_in.key_error.as_ref())
+                .map(|error| error.can_logout_keep),
+        };
+        let snapshot_owner_id = (!sign_in.owner_id.is_empty()).then_some(sign_in.owner_id.clone());
         if let Some(graph) = state.graph.as_ref() {
             SessionSnapshotV1 {
                 schema_version: SESSION_SNAPSHOT_SCHEMA,
@@ -531,13 +856,15 @@ impl ApplicationRuntime {
                 generation: graph.session.connection_generation(),
                 availability: SessionAvailabilityV1::Connected,
                 connection_status: map_status(graph.session.reads.status()),
-                owner_id: Some(graph.session.owner_id().to_string()),
+                owner_id: snapshot_owner_id.or_else(|| Some(graph.session.owner_id().to_string())),
                 athlete_ids: graph.session.athlete_ids(),
                 selected_athlete_id: Some(graph.session.reads.selected_athlete_id()),
                 selection_epoch: Some(graph.session.reads.selection_epoch()),
                 in_flight_athletes: graph.writes.in_flight().into_iter().collect(),
                 finished_writes: graph.writes.finished_writes(),
                 calendar: graph.slots.calendar.get().map(CalendarHolder::snapshot),
+                auth,
+                athlete_names: sign_in.athlete_names,
             }
         } else {
             SessionSnapshotV1 {
@@ -546,13 +873,15 @@ impl ApplicationRuntime {
                 generation: 0,
                 availability: state.availability.clone(),
                 connection_status: ConnectionStatusV1::Disconnected,
-                owner_id: None,
+                owner_id: snapshot_owner_id,
                 athlete_ids: Vec::new(),
                 selected_athlete_id: None,
                 selection_epoch: None,
                 in_flight_athletes: Vec::new(),
                 finished_writes: 0,
                 calendar: None,
+                auth,
+                athlete_names: sign_in.athlete_names,
             }
         }
     }
@@ -560,6 +889,14 @@ impl ApplicationRuntime {
 
 fn local_device_date(at: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDate {
     at.with_timezone(&chrono::Local).date_naive()
+}
+
+fn calendar_graph(session: Arc<AppSession>) -> CalendarGraph {
+    let calendar = Arc::new(CalendarHolder::from_session(Arc::clone(&session)));
+    SessionGraph::new(session).with_typed_slots(CalendarGraphSlots {
+        calendar: ServiceSlot::registered(calendar),
+        ..Default::default()
+    })
 }
 
 fn map_status(status: ConnectionStatus) -> ConnectionStatusV1 {
@@ -597,6 +934,7 @@ fn mutex_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
     use std::sync::{Arc, Mutex};
 
     use runningcoach_data::reservation::ResourceSet;
@@ -680,10 +1018,80 @@ mod tests {
                 "selectedAthleteId": null,
                 "selectionEpoch": null,
                 "inFlightAthletes": [],
-                "finishedWrites": 0
-                ,"calendar": null
+                "finishedWrites": 0,
+                "calendar": null,
+                "auth": {
+                    "starting": true,
+                    "saving": false,
+                    "replacingKey": false,
+                    "loggingOut": false,
+                    "ownerId": "",
+                    "remember": false,
+                    "keyReplaced": false
+                },
+                "athleteNames": {}
             })
         );
+    }
+
+    #[test]
+    fn disconnected_snapshot_keeps_holder_prefill_and_sanitized_errors() {
+        tauri::async_runtime::block_on(async {
+            let runtime = ApplicationRuntime::disconnected();
+            runtime
+                .auth_connect_key("owner".to_string(), String::new())
+                .await
+                .expect_err("empty key");
+            let snapshot = runtime.snapshot();
+            assert_eq!(None, snapshot.owner_id);
+            assert_eq!("", snapshot.auth.owner_id);
+            assert_eq!(
+                Some("API key must not be empty"),
+                snapshot.auth.error.as_deref()
+            );
+            assert_eq!(Some(false), snapshot.auth.can_logout_keep);
+            assert!(serde_json::to_string(&snapshot)
+                .expect("serialize snapshot")
+                .contains("auth"));
+        });
+    }
+
+    #[test]
+    fn auth_commands_are_send_and_scrub_their_failures() {
+        tauri::async_runtime::block_on(async {
+            let runtime = ApplicationRuntime::disconnected();
+            let future = runtime.auth_replace_key("top-secret-key".to_string());
+            fn assert_send<T: Future + Send>(future: T) -> T {
+                future
+            }
+            let future = assert_send(future);
+            let error = future.await.expect_err("no connected account");
+            assert_eq!("INVALID_INPUT", error.code);
+            assert_eq!("There is no connected account.", error.message);
+            assert!(!error.message.contains("top-secret-key"));
+
+            let error = runtime
+                .auth_connect_key(String::new(), String::new())
+                .await
+                .expect_err("invalid key");
+            assert_eq!("INVALID_INPUT", error.code);
+            assert!(!error.message.contains("top-secret-key"));
+        });
+    }
+
+    #[test]
+    fn desktop_clear_inspection_is_ready_and_refuses_unavailable_deletion() {
+        tauri::async_runtime::block_on(async {
+            let platform = DesktopConnectPlatform::disconnected();
+            let inspection = platform.inspect_clear("owner").await.expect("inspection");
+            let ClearInspection::Ready(permit) = inspection else {
+                panic!("desktop has no journal");
+            };
+            platform
+                .delete_safety_data("owner", permit)
+                .await
+                .expect_err("unavailable ports cannot delete data");
+        });
     }
 
     #[test]

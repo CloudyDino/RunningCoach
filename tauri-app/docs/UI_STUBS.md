@@ -33,7 +33,7 @@ Each builder and intent carries a `// BACKEND:` comment naming its replacement.
 
 | UI boundary | Stub behavior | Future owner |
 |---|---|---|
-| Sign-in, logout, replace key | Simulated OAuth, API-key fields, optional cleanup | `ConnectHolder`, `runningcoach-data` credential store and OAuth adapters |
+| Sign-in, logout, replace key | Fixture-only OAuth/API-key simulation; production A1 owns real API-key connect, restore, replacement and keep/clear | `ConnectHolder`, `runningcoach-data` credential store and OAuth adapters |
 | Athletes | Synthetic roster, lookup by id, add/remove/switch | `ConnectedSessionServices`, `runningcoach-data` |
 | Dashboard | Activities, fitness/fatigue, wellness and calendar summaries | `DashboardHolder`, `runningcoach-data` and `runningcoach-domain` |
 | Calendar reads/edits | Workout snapshots, done/missed/off-target states, move/swap preview with week volumes and warnings, delete (no undo, as in Kotlin) | `CalendarHolder`, `CalendarMoves`, `CalendarDeletes`, `runningcoach-domain` |
@@ -178,7 +178,6 @@ move/delete and prior-plan data.
 `CalendarHolder::from_session` intentionally still uses `UnavailableCalendarPlanReads`; this batch
 does not flip Calendar's visible plan wiring. Every Plan write and Realign member remains
 unavailable, and no plan recovery handler, commissioning-enabled write or write command was added.
-
 ## 2026-12-23 — Slice 05 A: checked availability contract
 
 `Services` now exposes one 05-owned `openSpanEditor` ticket issuer and typed `saveSpan`,
@@ -191,3 +190,18 @@ Calendar read span DTOs retain external identity, sport limits and strict fresh 
 later editor/recovery holders. The fixture paths are evidence only; no production mutation can fall
 through to them, and the ticketed commands remain disabled until batch B registers the commissioning
 probe and operation gates.
+
+## 2026-12-23 — Slice 01 A1 API-key adapter boundary
+
+Production Tauri and Wasm entry points now own API-key sign-in, offline restore, key replacement,
+and logout keep/clear through the real `SignInHolder`; these three `Services` members are no
+longer unavailable in production. The connected shell receives sanitized connection/auth fields and
+advertises only Settings as available. Dashboard, Calendar, Plan and Suggestions remain explicit
+unavailable states rather than falling through to fixture projections.
+
+The Sign-in/logout/replace-key **fixture rows** remain usable only in the `fixtures` Vite entry
+for the existing screenshot and UI suite. OAuth redirects, browser Remember behavior outside the
+A1 sign-in parameter, athlete lookup/add/remove/switch and Athlete summaries remain future 01
+work; the Athletes row is still pending. The real A1 Playwright build is separate again
+(`wasm-test`) and uses generated Wasm plus the synthetic loopback provider rather than
+`StubServices`.

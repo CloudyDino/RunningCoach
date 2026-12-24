@@ -150,6 +150,12 @@ impl PreferencesStore {
         })
     }
 
+    /// Replace every stored partition with the fresh v1 defaults. This is the explicit clear-local-
+    /// data operation, not an account-only update.
+    pub fn clear_all(&self) -> Result<(), PreferencesStoreError> {
+        self.exclusive(|this| this.save_locked(&StoredState::new(AppPreferences::default())))
+    }
+
     fn serialised(&self) -> MutexGuard<'_, ()> {
         self.same_store
             .lock()
@@ -431,6 +437,31 @@ mod tests {
         let text = fs::read_to_string(store.path()).expect("saved bytes");
         assert!(!text.contains("synthetic-secret"));
         assert!(text.contains("\"schemaVersion\": 2"));
+    }
+
+    #[test]
+    fn clear_all_replaces_every_partition_with_fresh_defaults() {
+        let directory = tempfile::tempdir().expect("test directory");
+        let store = PreferencesStore::new(directory.path().join(STATE_FILE_NAME));
+        seed(
+            &store,
+            AppPreferences {
+                athletes: indexmap::indexmap! {
+                    "i100002".to_string() => AthleteSettings::default()
+                },
+                display: DisplayPrefs {
+                    units: Some("MILES".to_string()),
+                    theme: "DARK".to_string(),
+                    form_display: "PERCENT_OF_FITNESS".to_string(),
+                },
+                ..state("i100001")
+            },
+        );
+
+        store.clear_all().expect("clear all partitions");
+
+        assert_eq!(AppPreferences::default(), store.load_startup().unwrap());
+        assert!(store.path().exists());
     }
 
     #[test]

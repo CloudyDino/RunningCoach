@@ -74,7 +74,7 @@
   <div class="row spread account">
     {#if owner}
       <div class="row person"><span class="avatar" aria-hidden="true">{initials(owner.name)}</span>
-        <div><strong>{owner.name}</strong><small class="numeric">{owner.id} · {logout === "Disconnect" ? "OAuth token" : "key"} in memory</small></div></div>
+        <div><strong>{owner.name}</strong><small class="numeric">{owner.id} · {logout === "Disconnect" ? "OAuth sign-in" : "API-key sign-in"}</small></div></div>
     {/if}
     <div class="row">
       {#if logout === "Log out"}<button disabled={locked} onclick={() => { key = ""; open("key"); }}>Replace key</button>{/if}
@@ -151,7 +151,7 @@
     <form class="stack" onsubmit={(e) => { e.preventDefault(); void change(() => services.replaceKey(key),
       "Key replaced. RunningCoach now uses the new key."); }}>
       <label class="field">New API key <input type="password" bind:value={key} required autocomplete="off" /></label>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if error || session.auth.keyError}<p class="error" role="alert">{error || session.auth.keyError}</p>{/if}
       <div class="row"><button class="primary" disabled={locked}>Save key</button>
         <button type="button" class="ghost" onclick={() => modal = undefined}>Cancel</button></div>
     </form>

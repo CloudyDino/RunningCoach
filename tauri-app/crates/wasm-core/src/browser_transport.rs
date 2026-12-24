@@ -41,12 +41,21 @@ extern "C" {
 /// transport failures: status and body are returned to `IntervalsClient` for its policy.
 pub struct BrowserTransport {
     timeout_millis: i32,
+    abort_signal: Option<AbortSignal>,
 }
 
 impl BrowserTransport {
     pub fn new() -> Self {
         Self {
             timeout_millis: TOTAL_TIMEOUT_MILLIS,
+            abort_signal: None,
+        }
+    }
+
+    pub fn with_abort_signal(signal: Option<AbortSignal>) -> Self {
+        Self {
+            timeout_millis: TOTAL_TIMEOUT_MILLIS,
+            abort_signal: signal,
         }
     }
 
@@ -54,6 +63,7 @@ impl BrowserTransport {
     fn with_timeout(timeout: Duration) -> Self {
         Self {
             timeout_millis: duration_millis(timeout),
+            abort_signal: None,
         }
     }
 }
@@ -79,6 +89,16 @@ impl BrowserTransport {
         request: &TransportRequest<'_>,
     ) -> Result<TransportResponse, TransportFailure> {
         let mut deadline = AbortDeadline::new(self.timeout_millis)?;
+        let abort_relay = self.abort_signal.as_ref().map(|signal| {
+            let controller = deadline.controller.clone();
+            if signal.aborted() {
+                controller.abort();
+            }
+            let closure = Closure::wrap(Box::new(move || controller.abort()) as Box<dyn FnMut()>);
+            let _ =
+                signal.add_event_listener_with_callback("abort", closure.as_ref().unchecked_ref());
+            (signal.clone(), closure)
+        });
         let browser_request =
             build_request(request, &deadline.controller.signal()).map_err(request_failure)?;
         let result = JsFuture::from(
@@ -90,6 +110,10 @@ impl BrowserTransport {
             Err(cause) => Err(classify_fetch_failure(cause, &deadline)),
         };
         deadline.finish();
+        if let Some((signal, closure)) = abort_relay {
+            let _ = signal
+                .remove_event_listener_with_callback("abort", closure.as_ref().unchecked_ref());
+        }
         result
     }
 }

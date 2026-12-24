@@ -12,6 +12,18 @@ export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "
 export interface Preferences { units: Units; theme: Theme; form: FormDisplay; ceiling: number }
 export interface Athlete { id: string; name: string }
 export interface Connection { method: "OAuth" | "API key"; ownerId: string; remember: boolean }
+export interface AuthState {
+  starting: boolean;
+  saving: boolean;
+  replacingKey: boolean;
+  loggingOut: boolean;
+  ownerId: string;
+  remember: boolean;
+  error?: string;
+  keyError?: string;
+  keyReplaced: boolean;
+  canLogoutKeep?: boolean;
+}
 
 export type Zone = "Easy" | "Marathon" | "Sub-threshold" | "Threshold" | "Interval" | "Repetition" | "Rest" | "Strides";
 export interface Step {
@@ -321,6 +333,9 @@ export interface AthleteState {
 }
 export interface AppState {
   connection: Connection | null; athletes: Athlete[]; athleteId: string; preferences: Preferences;
+  auth: AuthState;
+  /** Tabs with real state in the current migration build; omitted means the fixture has the full shell. */
+  availableTabs?: Tab[];
   athlete: AthleteState; lock: LockState | null; updatedAt: number | null;
   /** The athlete's today (Kotlin AthleteClock). */
   today: Day;

@@ -1,13 +1,20 @@
 <script lang="ts">
   import type { PlatformChrome } from "./platform";
-  import type { Connection, Services } from "./services/types";
-  let { chrome, services }: { chrome: PlatformChrome; services: Services } = $props();
+  import type { AuthState, Connection, Services } from "./services/types";
+  let { chrome, services, auth }: { chrome: PlatformChrome; services: Services; auth?: AuthState } = $props();
   let key = $state("");
   let id = $state("");
   let remember = $state(false);
+  let seededAuth = $state(false);
   let connecting = $state<Connection["method"]>();
   let error = $state("");
   let controller: AbortController | undefined;
+  $effect(() => {
+    if (seededAuth) return;
+    id = auth?.ownerId ?? "";
+    remember = auth?.remember ?? false;
+    seededAuth = true;
+  });
   async function connect(method: Connection["method"]) {
     if (connecting) return;
     error = "";
@@ -20,7 +27,8 @@
 </script>
 
 <main class="connect" id="main">
-  <form class="stack" onsubmit={(e) => { e.preventDefault(); void connect("API key"); }}>
+  <form class="stack" aria-busy={!!connecting || auth?.starting || auth?.saving}
+    onsubmit={(e) => { e.preventDefault(); void connect("API key"); }}>
     <strong class="brand">RunningCoach</strong>
     <h1>Connect intervals.icu</h1>
     <p class="muted">RunningCoach reads your runs, wellness and calendar, and writes plans back to your intervals.icu account.</p>
@@ -39,7 +47,7 @@
       <label class="choice"><input type="checkbox" bind:checked={remember} disabled={!!connecting} /> Remember me on this device</label>
     {/if}
     <p class="notice muted">Coach other athletes? Add them by id in <strong>Settings → Athletes</strong> once you're connected.</p>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if error || auth?.error}<p class="error" role="alert">{error || auth?.error}</p>{/if}
   </form>
 </main>
 

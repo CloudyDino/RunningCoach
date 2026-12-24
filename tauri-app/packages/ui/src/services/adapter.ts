@@ -2,12 +2,33 @@ import type {
   AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
   GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
 } from "./types";
+import type { Day } from "../dates";
 
 export interface SessionSnapshotV1 {
+  schemaVersion?: number;
   generation: number;
   revision: number;
   state?: AppState;
   calendar?: CalendarReadState | null;
+  availability?: "disconnected" | "connected" | "unavailable";
+  connectionStatus?: "disconnected" | "unknown" | "connected" | "reconnecting" | "offline";
+  ownerId?: string | null;
+  athleteIds?: string[];
+  athleteNames?: Record<string, string>;
+  selectedAthleteId?: string | null;
+  inFlightAthletes?: string[];
+  auth?: {
+    starting: boolean;
+    saving: boolean;
+    replacingKey: boolean;
+    loggingOut: boolean;
+    ownerId: string;
+    remember: boolean;
+    error?: string | null;
+    keyError?: string | null;
+    keyReplaced: boolean;
+    canLogoutKeep?: boolean;
+  };
 }
 
 export type Unsubscribe = () => void;
@@ -37,12 +58,25 @@ export interface ScreenBridges {
   plan?: PlanReadBridge;
   calendar?: CalendarBridge;
   availability?: AvailabilityBridge;
+  auth?: AuthBridge;
 }
 
 export interface SessionBridge {
   subscribe(listener: (snapshot: SessionSnapshotV1) => void): Promise<Unsubscribe> | Unsubscribe;
   snapshot(): Promise<SessionSnapshotV1>;
   recover(request: RecoverRequest): Promise<void>;
+}
+
+export interface AuthBridge {
+  signIn(
+    method: Parameters<Services["signIn"]>[0],
+    remember: boolean,
+    ownerId: string,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  logOut(clear: boolean): Promise<void>;
+  replaceKey(key: string): Promise<void>;
 }
 
 export class AdapterError extends Error implements ServiceFailure {
@@ -77,7 +111,14 @@ export function scrubError(error: unknown, member: keyof Services): AdapterError
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
     ? error.code
     : undefined;
+  const message = typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+    ? error.message
+    : undefined;
   if (code === "UNAVAILABLE" || code === "UNSUPPORTED") return new UnavailableError(member);
+  if (code === "INVALID_INPUT" || code === "BUSY" || code === "ACTIVE_WRITE"
+    || code === "CLEAR_BUSY" || code === "CLEAR_PENDING" || code === "CLEAR_LOST_OR_UNREADABLE") {
+    return new AdapterError("REJECTED", member, message ?? failureMessages.REJECTED!);
+  }
   const safeCode: ServiceErrorCode = code === "CANCELLED" ? "CANCELLED"
     : code === "REJECTED" || code === "INVALID_INPUT" ? "REJECTED"
       : code === "SESSION_CLOSED" || code === "STALE_SESSION" ? "SESSION_CLOSED"
@@ -90,10 +131,75 @@ function readSnapshot(value: SessionSnapshotV1): SessionSnapshotV1 {
     || !Number.isSafeInteger(value.generation) || value.generation < 0
     || !Number.isSafeInteger(value.revision) || value.revision < 0
     || (value.state !== undefined && (!value.state || typeof value.state !== "object"))
-    || (value.calendar != null && typeof value.calendar !== "object")) {
+    || (value.calendar != null && typeof value.calendar !== "object")
+    || (value.state === undefined && value.calendar == null
+      && !["disconnected", "connected", "unavailable"].includes(value.availability ?? ""))) {
     throw new AdapterError("SERVICE_ERROR", "subscribe", failureMessages.SERVICE_ERROR!);
   }
   return value;
+}
+
+function today(): Day {
+  const now = new Date();
+  return `${now.getFullYear().toString().padStart(4, "0")}-${(now.getMonth() + 1).toString().padStart(2, "0")}-${now.getDate().toString().padStart(2, "0")}` as Day;
+}
+
+/** A truth-preserving shell for A1: only connection/account state is available; later holders are explicit. */
+function appState(snapshot: SessionSnapshotV1): AppState {
+  if (snapshot.state) return snapshot.state;
+  const date = today();
+  const ownerId = snapshot.ownerId ?? snapshot.auth?.ownerId ?? "";
+  const athleteIds = snapshot.athleteIds ?? (ownerId ? [ownerId] : []);
+  const athleteId = snapshot.selectedAthleteId ?? ownerId ?? "";
+  const names = snapshot.athleteNames ?? {};
+  const athletes = athleteIds.map(id => ({ id, name: names[id]?.trim() || id }));
+  return {
+    connection: snapshot.availability === "connected" && ownerId
+      ? { method: "API key", ownerId, remember: snapshot.auth?.remember ?? false }
+      : null,
+    athletes,
+    athleteId,
+    preferences: { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 0 },
+    auth: {
+      starting: snapshot.auth?.starting ?? snapshot.availability === "unavailable",
+      saving: snapshot.auth?.saving ?? false,
+      replacingKey: snapshot.auth?.replacingKey ?? false,
+      loggingOut: snapshot.auth?.loggingOut ?? false,
+      ownerId: snapshot.auth?.ownerId ?? ownerId,
+      remember: snapshot.auth?.remember ?? false,
+      ...(snapshot.auth?.error ? { error: snapshot.auth.error } : {}),
+      ...(snapshot.auth?.keyError ? { keyError: snapshot.auth.keyError } : {}),
+      keyReplaced: snapshot.auth?.keyReplaced ?? false,
+      canLogoutKeep: snapshot.auth?.canLogoutKeep ?? false,
+    },
+    availableTabs: snapshot.calendar ? ["Calendar", "Settings"] : ["Settings"],
+    athlete: { workouts: [], spans: [], plans: [], appliedPlanId: null, suggestions: [],
+      runs: [], threshold: 0, recovery: [] },
+    lock: snapshot.inFlightAthletes?.length ? { reason: "A plan write is still running." } : null,
+    updatedAt: null,
+    today: date,
+    dashboard: { loading: false, error: "Dashboard is not connected to a read service in this build." },
+    calendar: snapshot.calendar
+      ? {
+        month: snapshot.calendar.month ?? `${date.slice(0, 7)}-01` as Day,
+        folderId: snapshot.calendar.selectedFolderId ?? snapshot.calendar.appliedFolderId ?? "",
+        archived: false,
+        weeks: [],
+        read: snapshot.calendar,
+      }
+      : { month: `${date.slice(0, 7)}-01` as Day, folderId: "", archived: false, weeks: [] },
+    generator: {
+      draft: { name: "", type: "Race", method: "Daniels", start: date, race: date,
+        raceDistance: "", goal: "", weeks: "", runs: 0, days: [], longDay: 0, startVolume: "",
+        peakVolume: "", downEvery: null, hardEfforts: [], postRaceDate: "" },
+      errors: {}, anchor: { source: "none" }, historyWeeks: 0,
+      draftRevision: 0, selectionEpoch: 0, volumeUnit: "mi",
+      preview: { status: "waiting" },
+    },
+    suggestions: { filter: "To review", groups: [], away: [], actionable: 0, toReview: 0, history: [] },
+    realign: { open: false },
+    timeOff: { current: [], older: [] },
+  };
 }
 
 /**
@@ -118,11 +224,13 @@ export class AdapterServices implements Services {
     this.plan = bridges.plan;
     this.calendarBridge = bridges.calendar;
     this.availability = bridges.availability;
+    this.authBridge = bridges.auth;
   }
 
   private readonly plan: PlanReadBridge | undefined;
   private readonly calendarBridge: CalendarBridge | undefined;
   private readonly availability: AvailabilityBridge | undefined;
+  private readonly authBridge: AuthBridge | undefined;
 
   subscribe(listener: (event: AppEvent) => void): Unsubscribe {
     this.listeners.add(listener);
@@ -179,10 +287,19 @@ export class AdapterServices implements Services {
     if (snapshot.generation === this.generation && snapshot.revision <= this.revision) return;
     this.generation = snapshot.generation;
     this.revision = snapshot.revision;
-    if (snapshot.state) {
+    if (snapshot.state || snapshot.availability) {
+      const next = snapshot.state ?? appState(snapshot);
       const state = snapshot.calendar
-        ? { ...snapshot.state, calendar: { ...snapshot.state.calendar, read: snapshot.calendar } }
-        : snapshot.state;
+        ? {
+          ...next,
+          availableTabs: next.availableTabs
+            ? next.availableTabs.includes("Calendar")
+              ? next.availableTabs
+              : [...next.availableTabs, "Calendar" as const]
+            : undefined,
+          calendar: { ...next.calendar, read: snapshot.calendar },
+        }
+        : next;
       this.latestState = state;
       this.emit({ type: "state", state });
       return;
@@ -236,9 +353,23 @@ export class AdapterServices implements Services {
     return rejected;
   }
 
-  signIn = (..._args: Parameters<Services["signIn"]>): ReturnType<Services["signIn"]> => this.unavailablePromise("signIn");
-  logOut = (..._args: Parameters<Services["logOut"]>): ReturnType<Services["logOut"]> => this.unavailablePromise("logOut");
-  replaceKey = (..._args: Parameters<Services["replaceKey"]>): ReturnType<Services["replaceKey"]> => this.unavailablePromise("replaceKey");
+  signIn = async (...args: Parameters<Services["signIn"]>): ReturnType<Services["signIn"]> => {
+    if (!this.authBridge) return this.unavailablePromise("signIn");
+    try {
+      const [method, remember, ownerId = "", key = "", signal] = args;
+      await this.authBridge.signIn(method, remember, ownerId, key, signal);
+    } catch (error) { throw scrubError(error, "signIn"); }
+  };
+  logOut = async (...args: Parameters<Services["logOut"]>): ReturnType<Services["logOut"]> => {
+    if (!this.authBridge) return this.unavailablePromise("logOut");
+    try { await this.authBridge.logOut(...args); }
+    catch (error) { throw scrubError(error, "logOut"); }
+  };
+  replaceKey = async (...args: Parameters<Services["replaceKey"]>): ReturnType<Services["replaceKey"]> => {
+    if (!this.authBridge) return this.unavailablePromise("replaceKey");
+    try { await this.authBridge.replaceKey(...args); }
+    catch (error) { throw scrubError(error, "replaceKey"); }
+  };
   selectAthlete = (..._args: Parameters<Services["selectAthlete"]>): ReturnType<Services["selectAthlete"]> => this.unavailablePromise("selectAthlete");
   lookupAthlete = (..._args: Parameters<Services["lookupAthlete"]>): ReturnType<Services["lookupAthlete"]> => this.unavailablePromise("lookupAthlete");
   addAthlete = (..._args: Parameters<Services["addAthlete"]>): ReturnType<Services["addAthlete"]> => this.unavailablePromise("addAthlete");

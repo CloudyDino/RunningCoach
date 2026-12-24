@@ -93,7 +93,7 @@
       {:else}RunningCoach · Loading…{/if}
     </main>
   {:else if !session.connection}
-    <Connect {chrome} {services} />
+    <Connect {chrome} {services} auth={session.auth} />
     {#if chrome.note || chrome.links.length}
       <footer class="web-footer row">
         {#if chrome.note}<small>{chrome.note}</small>{/if}
@@ -152,13 +152,20 @@
           {#if loading}<p class="notice muted" role="status">Loading…</p>{/if}
           {#if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>{/if}
           {#if ready}
-            {#key session.athleteId}
-              {#if tab === "Dashboard"}<Dashboard {session} {navigate} />
-              {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />
-              {:else if tab === "Plan"}<Plan {session} {services} viewCalendar={() => navigate("Calendar")} />
-              {:else if tab === "Suggestions"}<Suggestions {session} {services} shortcuts={chrome.capabilities.shortcuts} />
-              {:else if tab === "Settings"}<Settings {session} {services} {chrome} {navigate} />{/if}
-            {/key}
+            {#if session.availableTabs && !session.availableTabs.includes(tab)}
+              <section class="notice" role="status">
+                <h2>{tab} is not connected yet</h2>
+                <p class="muted">This migration build exposes account and sign-in state here; this screen remains owned by a later slice.</p>
+              </section>
+            {:else}
+              {#key session.athleteId}
+                {#if tab === "Dashboard"}<Dashboard {session} {navigate} />
+                {:else if tab === "Calendar"}<Calendar {session} {services} shortcuts={chrome.capabilities.shortcuts} />
+                {:else if tab === "Plan"}<Plan {session} {services} viewCalendar={() => navigate("Calendar")} />
+                {:else if tab === "Suggestions"}<Suggestions {session} {services} shortcuts={chrome.capabilities.shortcuts} />
+                {:else if tab === "Settings"}<Settings {session} {services} {chrome} {navigate} />{/if}
+              {/key}
+            {/if}
           {/if}
         </main>
         {#if chrome.links.length}

@@ -96,6 +96,8 @@ export class StubServices implements Services {
     this.state = {
       athletes: clone(roster), athleteId: roster[0].id, preferences: { ...defaults },
       connection: scenario === "sign-in" ? null : { method: "API key", ownerId: roster[0].id, remember: false },
+      auth: { starting: false, saving: false, replacingKey: false, loggingOut: false,
+        ownerId: "", remember: false, keyReplaced: false },
       lock: scenario === "locked" ? { reason: "An earlier request may still be running." } : null,
       updatedAt: null,
     };
@@ -211,6 +213,8 @@ export class StubServices implements Services {
       if (!this.worlds.has(id)) this.worlds.set(id, this.world(fixtureAthlete(0, true, false)));
       if (!this.state.athletes.some(a => a.id === id)) this.state.athletes.unshift(athlete);
       this.state.connection = { method, ownerId: id, remember };
+      this.state.auth.ownerId = id;
+      this.state.auth.remember = remember;
       this.state.athleteId = id;
     });
   }
@@ -225,6 +229,8 @@ export class StubServices implements Services {
         this.state.athleteId = roster[0].id;
         this.worlds.clear();
         this.worlds.set(roster[0].id, this.world(fixtureAthlete(0, true, false)));
+        this.state.auth.ownerId = "";
+        this.state.auth.remember = false;
       }
     });
   }
