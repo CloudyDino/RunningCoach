@@ -4,6 +4,9 @@
   "workspaces": ["apps/desktop", "apps/web", "packages/ui", "web-tests"],
   "scripts": {
     "check": "npm run check -w runningcoach-desktop && npm run check -w runningcoach-web",
-    "build": "npm run build -w runningcoach-desktop && npm run build -w runningcoach-web"
+    "build": "npm run build -w runningcoach-desktop && npm run build -w runningcoach-web",
+    "bundle:macos": "npm run bundle:macos -w runningcoach-desktop",
+    "icons:desktop": "npm run icons:desktop -w runningcoach-desktop",
+    "measure:macos": "python3 scripts/release/measure-macos.py"
   }
 }

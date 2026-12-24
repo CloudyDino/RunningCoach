@@ -758,3 +758,25 @@ keep/clear and pending-clear refusal. It passed in the focused gate and full 106
 suite; the full set passed 100 repetitions (600 cases), and the three logout/clear cases passed
 another 100 repetitions (300 cases) after final clear-rollback hardening. Real-provider evidence,
 OAuth and the pinned combined journey remain owned by later slices.
+
+### Slice 08 A — local macOS packaging and release measurements (2026-12-24)
+
+- `npm run bundle:macos` creates host-native, release-optimized Tauri `.app` and
+  `.dmg` bundles with the pinned CLI's `--no-sign` flag. It does not alter
+  `tauri.conf.json`, add updater material or signing identity, or change the
+  Kotlin publication workflow. `npm run icons:desktop` regenerates the Tauri
+  inventory from the canonical root `icons/icon.svg`.
+- The F7 installed-app smoke now accepts `fresh` and `dashboard` scenarios and
+  reads the bundle ID/executable from `Info.plist`. The production fresh entrypoint
+  is the default and verifies the connect heading, sign-in button and absence of
+  the known automation/test hooks in the bundled binary.
+- `scripts/release/measure-macos.py` mounts/copies DMGs, records compressed and
+  installed sizes and checksums, interleaves process-cold Kotlin/Tauri launches,
+  uses F7-style Accessibility readiness, samples idle RSS and emits median/p95
+  with redacted JSON/JSONL traces. Generated traces remain ignored.
+- The complete 20/20 fresh Sign-in sample is recorded in
+  `docs/RELEASE_MEASUREMENTS.md`: Tauri was 9.9% of the Kotlin DMG, 12.5% of the
+  installed app, 46.6% faster at p95 and 66.1% lower in median idle RSS.
+  Cached-Dashboard evidence is explicitly missing because the shipping entrypoints
+  do not have a synthetic production profile; batches B/C and slice 10 must not
+  infer that evidence from browser fixtures or real credentials.

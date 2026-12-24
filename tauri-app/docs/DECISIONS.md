@@ -2507,3 +2507,33 @@ batches. Decisions:
   each write index, separating attempted from landed writes and proving recovery sends no write.
   The shared legacy-tag state lives in the synthetic upstream fixture for later 06/07 reuse.
 
+## 2026-12-24 — Slice 08 A: unsigned macOS bundles and measurement boundary
+
+- **Batch A keeps Tauri release packaging local and unsigned.** The root
+  `bundle:macos` script calls the pinned desktop CLI with `--no-sign --bundles
+  app,dmg` and no target override, so one command produces host-native arm64
+  artifacts on Apple Silicon. The existing Tauri bundle identity remains
+  `com.cloudydino.runningcoach`; the Kotlin publication workflow, updater, signing
+  secrets and public release paths are unchanged.
+- **Canonical artwork comes from `icons/icon.svg`.** The Tauri icon command
+  regenerates the complete committed platform inventory; only the generated PNG,
+  ICNS and ICO bytes are replaced, not the desktop configuration paths. The
+  release ICNS expands from 16×16 through 1024×1024 and matches the source
+  inventory hash inside the bundle.
+- **F7 remains the one installed macOS runner.** Its smoke script reads the
+  executable and bundle ID from the installed `Info.plist`, verifies a named
+  Accessibility marker, and retains the hook scan. `fresh` is now the production
+  default; `dashboard` remains available for a later synthetic cached-state
+  profile rather than silently relying on a browser fixture or real account.
+- **Batch-A launch evidence uses the release DMG copies themselves.** The
+  measurement harness mounts/copies each DMG, records file totals/checksums,
+  interleaves 20 process-cold launches per selected scenario, samples resident
+  RSS after readiness and writes no identifying paths, credentials or raw AX
+  trees. Build-heavy Gradle and Tauri commands were serialized on the shared Mac.
+- **The local size/startup gates pass, but the evidence is not release readiness.**
+  The 2026-12-24 run recorded Tauri at 9.9% of Kotlin DMG bytes, 12.5% of installed
+  app bytes, 53.4% of Kotlin Sign-in p95 and 33.9% of Kotlin median idle RSS.
+  This is local unsigned evidence; cached Dashboard, signing/notarization,
+  updater/rollback and the Windows/Linux matrix remain blocked or owned by later
+  batches. Full commands and hashes are in `docs/RELEASE_MEASUREMENTS.md`.
+

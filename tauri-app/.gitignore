@@ -9,6 +9,8 @@ apps/web/src/wasm/
 apps/web/public-wasm-test/
 *.wasm
 apps/desktop/src-tauri/gen/
+artifacts/release-measurements/
+.measure-macos-work/
 *.log
 .DS_Store
 
