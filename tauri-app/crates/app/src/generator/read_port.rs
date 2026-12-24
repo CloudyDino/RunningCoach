@@ -3,8 +3,6 @@ use std::sync::Arc;
 
 use chrono::Duration;
 use runningcoach_data::maybe_send::{BoxFuture, MaybeSend, MaybeSync};
-use runningcoach_data::preferences_access::PreferenceResources;
-use runningcoach_data::reservation::ResourceSet;
 use runningcoach_domain::analytics;
 use runningcoach_domain::calendar_span::EventSpans;
 use runningcoach_domain::constants::RUN_TYPES;
@@ -16,8 +14,10 @@ use crate::app_session::AppSession;
 use crate::dto_mapping;
 use crate::generator::defaults::events_from;
 use crate::generator::holder::{GeneratorReadPort, GeneratorSelection};
-use crate::generator::state::{GeneratorLoadError, LoadedInputs};
+use crate::generator::state::{AppliedPlanRead, GeneratorLoadError, LoadedInputs};
 use crate::history_analysis;
+use crate::preference_read_resources::preference_read_resources;
+use crate::shared_plan_read::{self, SharedPlanRead, SharedPlanReadScope};
 
 pub trait EffectiveFormRead: MaybeSend + MaybeSync {
     fn as_percent(&self) -> bool;
@@ -70,7 +70,17 @@ impl GeneratorReadPort for AppSessionGeneratorReads {
                 .map_err(|_| read_error("Couldn't read the athlete's training settings."))?;
             let profile = self.session.reads.athlete(&selection.athlete_id).await;
             let today = self.session.today(&plan);
-            let resources = ResourceSet::new([PreferenceResources::athlete(&selection.athlete_id)]);
+            let applied_folder_id = plan.training_plan_id.or_else(|| {
+                plan.training_plan
+                    .as_ref()
+                    .map(|folder| folder.id)
+                    .filter(|id| *id > 0)
+            });
+            let resources = preference_read_resources(
+                &selection.athlete_id,
+                Some(self.session.owner_id()),
+                applied_folder_id,
+            );
             let preferences = self
                 .session
                 .preferences()
@@ -78,13 +88,11 @@ impl GeneratorReadPort for AppSessionGeneratorReads {
                 .await
                 .map_err(|_| read_error("Couldn't read the athlete's plan settings."))?;
             let settings = preferences.settings(&selection.athlete_id);
-            let taken_names = self
-                .session
-                .reads
-                .owner_folders()
-                .await
-                .map(|folders| folders.into_iter().map(|folder| folder.name).collect())
-                .unwrap_or_default();
+            let owner_folders = self.session.reads.owner_folders().await.unwrap_or_default();
+            let taken_names = owner_folders
+                .iter()
+                .map(|folder| folder.name.clone())
+                .collect();
             let oldest = today - Duration::weeks(52);
             let hard_ids: BTreeSet<String> =
                 settings.hard_effort_activity_ids.iter().cloned().collect();
@@ -155,6 +163,44 @@ impl GeneratorReadPort for AppSessionGeneratorReads {
                 .and_then(|name| name.split_whitespace().next().map(str::to_string))
                 .filter(|_| selection.athlete_id != self.session.owner_id());
             let upcoming_race = upcoming_race::find(&calendar_events, today).cloned();
+            let applied = applied_folder_id
+                .and_then(|folder_id| {
+                    owner_folders
+                        .iter()
+                        .find(|folder| folder.id == folder_id)
+                        .cloned()
+                })
+                .and_then(|folder| {
+                    let local_record = preferences.plans.get(&folder.id.to_string()).cloned();
+                    match shared_plan_read::read(SharedPlanReadScope {
+                        owner_id: self.session.owner_id().to_string(),
+                        athlete_id: selection.athlete_id.clone(),
+                        folder,
+                        applied_folder_id,
+                        local_record,
+                    }) {
+                        SharedPlanRead::Found(found) => {
+                            let event_ids = calendar_events
+                                .iter()
+                                .map(|event| event.id)
+                                .collect::<Vec<_>>();
+                            let moved_events = found
+                                .record
+                                .moved_events_of(&selection.athlete_id, &event_ids)
+                                .into_iter()
+                                .collect();
+                            Some(AppliedPlanRead {
+                                record: Some(found.record),
+                                folder_id: applied_folder_id,
+                                moved_events,
+                            })
+                        }
+                        SharedPlanRead::ProvenAbsent
+                        | SharedPlanRead::Foreign
+                        | SharedPlanRead::Malformed(_)
+                        | SharedPlanRead::Unreadable(_) => None,
+                    }
+                });
 
             if selection.athlete_id != self.session.reads.selected_athlete_id()
                 || selection.epoch != self.session.reads.selection_epoch()
@@ -171,7 +217,7 @@ impl GeneratorReadPort for AppSessionGeneratorReads {
                 events_through: Some(event_to),
                 history_runs: run_history,
                 reports,
-                applied: None,
+                applied,
                 upcoming_race,
                 readiness: Some(readiness),
                 weekdays,

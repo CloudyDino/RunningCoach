@@ -493,8 +493,8 @@ F6b completes the F6a owner store's journal mutation and recovery seams:
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
-| `crates/app` | 145 unit + 12 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
+| `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 14 integration by default; 21 with `native-transport` (7 need it) |
+| `crates/app` | 152 unit + 12 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`, `generator_parity`, `calendar_holder_native`) |
 | `apps/desktop` | 8 |
 | `crates/wasm-core` | 1 native; 20 Node Wasm; 35 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 39 native-only |
@@ -706,3 +706,20 @@ included.
 - The fixture-only TypeScript holder remains test infrastructure, while production 03 reads are
   explicitly unavailable until a target bridge is configured. No plan/history import, record
   codec, Create, Apply, Goal or Realign command is included.
+
+### App — Plan records, shared details and read contract (slice 03 batch 1b, 2026-12-23)
+
+- `runningcoach-data` now owns two fresh schemas with pinned goldens: local
+  `PlanRecord.recordSchemaVersion = 1` and the canonical `runningcoach:plan-details`
+  `schemaVersion = 1` block. `StoredState` v2 migrates the app's own v1 records and refuses a
+  newer or malformed nested plan record.
+- `crates/app/src/shared_plan_read.rs` provides the owner/athlete/current-folder bound
+  `SharedPlanRead`, safe description replacement, in-memory shared-detail merging and the
+  plan-details `CommissioningProbe`.
+- `SharedCalendarPlanReads` backs 04's explicit seam when injected, including methods, moved and
+  deleted workouts, applied moved events and prior-plan origin; 04 production construction remains
+  unavailable. 03 1a's applied-plan slot now uses the same validated read where a Plan read bridge
+  is installed.
+- No `PlanWriter`, verification runner, journal intent, recovery handler, mutation command,
+  Svelte route or production write is enabled. Durable baseline updates remain owned by batch 2+
+  verified write paths.

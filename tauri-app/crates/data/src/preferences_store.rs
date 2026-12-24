@@ -430,7 +430,7 @@ mod tests {
         );
         let text = fs::read_to_string(store.path()).expect("saved bytes");
         assert!(!text.contains("synthetic-secret"));
-        assert!(text.contains("\"schemaVersion\": 1"));
+        assert!(text.contains("\"schemaVersion\": 2"));
     }
 
     #[test]
@@ -519,12 +519,17 @@ mod tests {
     }
 
     fn migrate_v0(mut value: serde_json::Value) -> Result<serde_json::Value, StoreError> {
-        value["schemaVersion"] = json!(CURRENT_SCHEMA);
+        value["schemaVersion"] = json!(1);
         value["state"]["oauthSignIn"] = json!(true);
         Ok(value)
     }
 
-    const TEST_MIGRATIONS: &[Migration] = &[migrate_v0];
+    fn migrate_v1(mut value: serde_json::Value) -> Result<serde_json::Value, StoreError> {
+        value["schemaVersion"] = json!(CURRENT_SCHEMA);
+        Ok(value)
+    }
+
+    const TEST_MIGRATIONS: &[Migration] = &[migrate_v0, migrate_v1];
 
     #[test]
     fn an_older_state_runs_migrations_and_is_rewritten_durably() {

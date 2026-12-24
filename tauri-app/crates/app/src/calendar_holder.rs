@@ -29,7 +29,7 @@ use crate::calendar_state::{
     CalendarStateRevisionV1, CalendarStateV1,
 };
 use crate::connected_session::SessionCommitToken;
-use crate::preference_read_resources::preference_read_resources;
+use crate::preference_read_resources::preference_read_resources_for_plans;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -431,12 +431,21 @@ impl CalendarHolder {
                 previous
             }
         };
-        let folder_read = match self.read_folder(&token, &folders, selected, applied).await {
-            Ok(folder_read) => folder_read,
-            Err(error) => return self.fail_read(&token, error),
-        };
         let month_read = match self.read_month(&token, month, today).await {
             Ok(month_read) => month_read,
+            Err(error) => return self.fail_read(&token, error),
+        };
+        let folder_read = match self
+            .read_folder(
+                &token,
+                &folders,
+                selected,
+                applied,
+                month_read.events.iter().map(|event| event.id).collect(),
+            )
+            .await
+        {
+            Ok(folder_read) => folder_read,
             Err(error) => return self.fail_read(&token, error),
         };
         self.commit_refresh(
@@ -520,7 +529,16 @@ impl CalendarHolder {
         let Some((today, month_read)) = today.zip(month_read) else {
             return self.refresh_calendar().await;
         };
-        let folder_read = match self.read_folder(&token, &folders, selected, applied).await {
+        let folder_read = match self
+            .read_folder(
+                &token,
+                &folders,
+                selected,
+                applied,
+                month_read.events.iter().map(|event| event.id).collect(),
+            )
+            .await
+        {
             Ok(folder_read) => folder_read,
             Err(error) => return self.fail_read(&token, error),
         };
@@ -566,10 +584,14 @@ impl CalendarHolder {
         folders: &[FolderSnapshot],
         selected: Option<i64>,
         applied: Option<i64>,
+        event_ids: HashSet<i64>,
     ) -> Result<FolderRead, CalendarSessionError> {
         let folder = selected.and_then(|id| folders.iter().find(|folder| folder.id == id).cloned());
-        let resources =
-            preference_read_resources(&token.athlete_id, Some(&self.session.owner_id()), selected);
+        let resources = preference_read_resources_for_plans(
+            &token.athlete_id,
+            Some(&self.session.owner_id()),
+            folders.iter().map(|folder| folder.id),
+        );
         let (preferences, preference_notice) = match self.session.preferences(resources).await {
             Ok(preferences) => (preferences, None),
             Err(CalendarSessionError::Preferences { missing }) => (
@@ -587,6 +609,8 @@ impl CalendarHolder {
             owner_id: self.session.owner_id(),
             athlete_id: token.athlete_id.clone(),
             connected_athlete_ids: self.session.athlete_ids(),
+            folders: folders.to_vec(),
+            event_ids,
             selected_folder_id: selected,
             applied_folder_id: applied,
             preferences: preferences.clone(),
@@ -1081,7 +1105,7 @@ mod tests {
     use runningcoach_domain::plan_workout::PlanWorkout;
 
     use crate::calendar_state::CalendarSelectionV1;
-    use crate::preference_read_resources::preference_read_resources;
+    use crate::preference_read_resources::preference_read_resources_for_plans;
     use crate::selected_athlete_session::SelectionCommitToken;
 
     use super::*;
@@ -1529,13 +1553,13 @@ mod tests {
     }
 
     #[test]
-    fn the_records_read_are_scoped_to_the_selected_folder() {
+    fn the_records_read_are_scoped_to_every_owner_folder_used_by_the_picker() {
         let source = FakeCalendarSession::new();
         refresh(&holder(&source));
         let scopes = lock(&source.state).preference_scopes.clone();
         assert_eq!(1, scopes.len());
         assert_eq!(
-            preference_read_resources("runner", Some("owner"), Some(8)),
+            preference_read_resources_for_plans("runner", Some("owner"), [8, 7]),
             scopes[0]
         );
     }

@@ -167,3 +167,14 @@ against the real routes (not stubs): "calendar swaps, deletes and restores a wor
 today" (restore the month/Today navigation part is already in `calendar-read.spec.ts`), "calendar
 moves and deletes a loose workout and saves a time-off span from a day", "desktop pointer drags a
 workout and marks a time-off range" and "phone agenda lifts a workout only after a touch hold".
+
+## 2026-12-23 — Slice 03 batch 1b: record-aware read seams
+
+The replacement plan-record/details codecs and `SharedPlanRead` are implemented without changing
+the production UI route. The 1a Plan reader now receives validated applied-plan context when its
+read bridge is installed, and 04 has an injectable `SharedCalendarPlanReads` adapter for method,
+move/delete and prior-plan data.
+
+`CalendarHolder::from_session` intentionally still uses `UnavailableCalendarPlanReads`; this batch
+does not flip Calendar's visible plan wiring. Every Plan write and Realign member remains
+unavailable, and no plan recovery handler, commissioning-enabled write or write command was added.

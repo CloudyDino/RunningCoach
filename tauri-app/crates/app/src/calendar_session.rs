@@ -214,6 +214,8 @@ pub struct CalendarPlanReadScope {
     pub owner_id: String,
     pub athlete_id: String,
     pub connected_athlete_ids: Vec<String>,
+    pub folders: Vec<FolderSnapshot>,
+    pub event_ids: HashSet<i64>,
     pub selected_folder_id: Option<i64>,
     pub applied_folder_id: Option<i64>,
     pub preferences: AppPreferences,

@@ -9,7 +9,7 @@ use runningcoach_app::calendar_holder::{
     CalendarHolder, CalendarSelectEntryRequestV1, CalendarSelectFolderRequestV1,
     CalendarShowMonthRequestV1,
 };
-use runningcoach_app::preference_read_resources::preference_read_resources;
+use runningcoach_app::preference_read_resources::preference_read_resources_for_plans;
 use runningcoach_app::preferences_services::PreferencesServices;
 use runningcoach_app::write_coordinator::WriteCoordinator;
 use runningcoach_data::intervals_auth::ApiCredentials;
@@ -121,10 +121,13 @@ async fn calendar_holder_reads_through_native_client_and_loopback_upstream() {
         .flat_map(|day| &day.entries)
         .any(|entry| entry.event.is_some()));
     assert_eq!(
-        &preference_read_resources(
+        &preference_read_resources_for_plans(
             SyntheticIntervals::RUNNER,
             Some(SyntheticIntervals::COACH),
-            Some(SyntheticIntervals::PLAN_FOLDER),
+            [
+                SyntheticIntervals::PLAN_FOLDER,
+                SyntheticIntervals::OTHER_FOLDER,
+            ],
         ),
         preferences.scopes.lock().unwrap().last().unwrap()
     );

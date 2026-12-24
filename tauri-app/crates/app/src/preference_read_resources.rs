@@ -18,8 +18,17 @@ pub fn preference_read_resources(
     owner_id: Option<&str>,
     folder_id: Option<i64>,
 ) -> ResourceSet {
+    preference_read_resources_for_plans(athlete_id, owner_id, folder_id)
+}
+
+/// The same consistent read, widened to every owner folder the current projection may expose.
+pub fn preference_read_resources_for_plans(
+    athlete_id: &str,
+    owner_id: Option<&str>,
+    folder_ids: impl IntoIterator<Item = i64>,
+) -> ResourceSet {
     let mut resources = vec![PreferenceResources::athlete(athlete_id)];
-    if let Some(folder_id) = folder_id {
+    for folder_id in folder_ids {
         resources.push(PreferenceResources::plan(&folder_id.to_string()));
         resources.push(owner_id.map_or(Resource::Exclusive, |owner_id| {
             write_reservations::plan(owner_id, folder_id)
