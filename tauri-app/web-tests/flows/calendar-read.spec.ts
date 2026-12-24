@@ -26,7 +26,7 @@ test("calendar read grid, folder picker, month navigation and workout drawer", a
 
   await expect(page.getByLabel("Plan")).toHaveValue("spring-half");
   await expect(page.getByLabel("Plan").getByRole("option", { name: /Spring Half.*Applied/ }))
-    .toHaveText(/Spring Half.*Applied/);
+    .toHaveText(/Spring Half.*Daniels.*Applied/);
   await expect(page.getByLabel("Month calendar")).toBeVisible();
 
   const workout = day(page, "2026-12-09").getByRole("button", { name: /2 × 15 min T/ });

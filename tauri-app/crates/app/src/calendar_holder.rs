@@ -22,7 +22,7 @@ use crate::calendar_month::{
 };
 use crate::calendar_session::{
     AppCalendarSession, CalendarPlanContext, CalendarPlanReadScope, CalendarPlanReads,
-    CalendarSession, CalendarSessionError, UnavailableCalendarPlanReads,
+    CalendarSession, CalendarSessionError,
 };
 use crate::calendar_state::{
     CalendarAlignment, CalendarFolder, CalendarNotice, CalendarReadFailure, CalendarState,
@@ -30,6 +30,7 @@ use crate::calendar_state::{
 };
 use crate::connected_session::SessionCommitToken;
 use crate::preference_read_resources::preference_read_resources_for_plans;
+use crate::shared_plan_read::SharedCalendarPlanReads;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -152,7 +153,7 @@ impl CalendarHolder {
     pub fn from_session(session: Arc<AppSession>) -> Self {
         Self::new(
             Arc::new(AppCalendarSession::new(session)),
-            Arc::new(UnavailableCalendarPlanReads),
+            Arc::new(SharedCalendarPlanReads),
         )
     }
 
@@ -468,9 +469,15 @@ impl CalendarHolder {
         &self,
         token: ReadToken,
     ) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
-        let (today, month) = {
+        let (folders, applied, selected, today, month) = {
             let data = lock(&self.data);
-            (data.state.today, data.state.month)
+            (
+                data.owner_folders.clone(),
+                data.state.applied_folder_id,
+                data.state.selected_folder_id,
+                data.state.today,
+                data.state.month,
+            )
         };
         let Some((today, month)) = today.zip(month) else {
             return self.refresh_calendar().await;
@@ -479,14 +486,36 @@ impl CalendarHolder {
             Ok(month_read) => month_read,
             Err(error) => return self.fail_read(&token, error),
         };
+        let folder_read = match self
+            .read_folder(
+                &token,
+                &folders,
+                selected,
+                applied,
+                month_read.events.iter().map(|event| event.id).collect(),
+            )
+            .await
+        {
+            Ok(folder_read) => folder_read,
+            Err(error) => return self.fail_read(&token, error),
+        };
         if self.commit_source(&token, |data| {
+            data.folder_read = Some(folder_read.clone());
             data.month_read = Some(month_read.clone());
             data.state.month = Some(month);
+            data.state.folders = folders
+                .iter()
+                .map(|folder| CalendarFolder {
+                    id: folder.id,
+                    name: folder.name.clone(),
+                    method: folder_read.plan.methods.get(&folder.id).cloned(),
+                })
+                .collect();
             data.state.projection = Some(project_from(
-                &data.folder_read,
+                &Some(folder_read.clone()),
                 &month_read,
-                data.state.selected_folder_id,
-                data.state.applied_folder_id,
+                selected,
+                applied,
                 today,
                 CalendarRevision {
                     selection_epoch: token.selection_epoch as u64,
@@ -1024,9 +1053,9 @@ fn merged_notices(
     month_read: &CalendarMonthRead,
 ) -> Vec<CalendarNotice> {
     let mut notices = Vec::new();
-    if !folder_read
+    if folder_read
         .as_ref()
-        .is_some_and(|read| read.plan.settings_known)
+        .is_some_and(|read| read.folder.is_some() && !read.plan.settings_known)
     {
         notices.push(CalendarNotice::PlanSettingsUnknown);
     }
@@ -1098,7 +1127,9 @@ mod tests {
     use std::task::{Context, Poll, Waker};
 
     use runningcoach_data::maybe_send::BoxFuture;
-    use runningcoach_data::preference_records::{DeletedWorkoutRecord, PlanRecord};
+    use runningcoach_data::preference_records::{
+        DeletedWorkoutRecord, MovedEventRecord, PlanRecord,
+    };
     use runningcoach_data::reservation::ResourceSet;
     use runningcoach_domain::calendar_event::CalendarEvent;
     use runningcoach_domain::folder_snapshot::FolderSnapshot;
@@ -1294,43 +1325,6 @@ mod tests {
         }
     }
 
-    struct ValidatedPlanReads;
-
-    impl CalendarPlanReads for ValidatedPlanReads {
-        fn read(&self, scope: CalendarPlanReadScope) -> CalendarPlanContext {
-            let connected: HashSet<String> = scope.connected_athlete_ids.into_iter().collect();
-            let methods: HashMap<i64, String> = scope
-                .preferences
-                .plans
-                .values()
-                .filter(|record| record.owner_id == scope.owner_id)
-                .filter(|record| connected.contains(&record.athlete_id))
-                .map(|record| (record.folder_id, record.method.clone()))
-                .collect();
-            let selected = scope.selected_folder_id.and_then(|folder_id| {
-                scope
-                    .preferences
-                    .plans
-                    .get(&folder_id.to_string())
-                    .filter(|record| record.owner_id == scope.owner_id)
-                    .filter(|record| record.athlete_id == scope.athlete_id)
-                    .filter(|record| record.folder_id == folder_id)
-            });
-            CalendarPlanContext {
-                method: selected.map(|record| record.method.clone()),
-                methods,
-                settings_known: selected.is_some(),
-                walks_counted: selected
-                    .and_then(|record| record.walks_counted)
-                    .unwrap_or(true),
-                deleted_workouts: selected
-                    .map(|record| record.recorded_deletions().into_iter().collect())
-                    .unwrap_or_default(),
-                ..Default::default()
-            }
-        }
-    }
-
     fn block_on<F: Future>(future: F) -> F::Output {
         let mut future = std::pin::pin!(future);
         let mut context = Context::from_waker(Waker::noop());
@@ -1426,7 +1420,7 @@ mod tests {
             Arc::new(FakeCalendarSession {
                 state: source.state(),
             }),
-            Arc::new(ValidatedPlanReads),
+            Arc::new(SharedCalendarPlanReads),
         )
     }
 
@@ -1502,6 +1496,10 @@ mod tests {
             .notices
             .iter()
             .all(|notice| notice.code != "PREFERENCES_UNREADABLE"));
+        assert!(snapshot
+            .notices
+            .iter()
+            .any(|notice| notice.code == "PLAN_SETTINGS_UNKNOWN"));
         assert!(snapshot.error.is_none());
     }
 
@@ -1644,6 +1642,61 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(Some("2027-03-01"), holder.snapshot().month.as_deref());
+    }
+
+    #[test]
+    fn month_reads_refresh_record_mappings_for_the_new_event_set() {
+        let source = FakeCalendarSession::new();
+        {
+            let mut state = lock(&source.state);
+            state.events[0].plan_workout_id = None;
+            state
+                .preferences
+                .plans
+                .insert("8".to_string(), plan_record(8, "owner", "runner"));
+        }
+        let holder = holder(&source);
+        refresh(&holder);
+        assert!(holder
+            .snapshot()
+            .weeks
+            .iter()
+            .flat_map(|week| &week.days)
+            .flat_map(|day| &day.entries)
+            .all(|entry| entry.workout.is_none()));
+
+        {
+            let mut state = lock(&source.state);
+            state.events[0].date = NaiveDate::from_ymd_opt(2027, 4, 2).unwrap();
+            state.events[0].last_date = state.events[0].date;
+            state
+                .preferences
+                .plans
+                .get_mut("8")
+                .unwrap()
+                .moved_events
+                .insert(
+                    100,
+                    MovedEventRecord {
+                        workout_id: 80,
+                        athlete_id: "runner".to_string(),
+                    },
+                );
+        }
+        block_on(holder.show_month(CalendarShowMonthRequestV1 {
+            month: "2027-04-01".to_string(),
+        }))
+        .unwrap();
+        assert!(holder
+            .snapshot()
+            .weeks
+            .iter()
+            .flat_map(|week| &week.days)
+            .flat_map(|day| &day.entries)
+            .any(|entry| entry
+                .workout
+                .as_ref()
+                .is_some_and(|workout| workout.id == "80")));
     }
 
     #[test]

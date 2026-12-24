@@ -307,6 +307,19 @@ The F3 batch adds the one-to-one session modules from the Kotlin app:
   key parsing, partial activity-detail failure and a real F1/F5b native loopback integration are
   covered.
 
+### App — Calendar read final wiring (slice 04)
+
+- `CalendarHolder::from_session` now injects 03 batch 1b's concrete `SharedCalendarPlanReads` for
+  both desktop and web. Method, moved-link, complete-deletion and prior-origin data are consumed
+  only from owner/athlete/folder-bound records; foreign, absent, malformed and unreadable records
+  remain non-owned state while live events still render.
+- Month-only navigation refreshes the validated plan read for the returned event IDs. No-plan
+  selections no longer emit `PLAN_SETTINGS_UNKNOWN`, while selected folders without trustworthy
+  records do. The production unavailable read adapter is retired.
+- The native loopback gate seeds a real scoped plan record through the production constructor and
+  checks the method label. Holder tests use `SharedCalendarPlanReads`, including a mapping-refresh
+  case; the fixture remains presentation-only and no longer forces prior-origin false.
+
 ### Domain — the `RuleFixtures` fixture batch (batch 40)
 
 - **Batch 40 (sub-batch A, 2026-12-21):** the JVM-only fixture infrastructure and the five JVM-only rule

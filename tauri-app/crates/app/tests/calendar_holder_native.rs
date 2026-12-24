@@ -16,16 +16,25 @@ use runningcoach_data::intervals_auth::ApiCredentials;
 use runningcoach_data::intervals_client::IntervalsClient;
 use runningcoach_data::maybe_send::BoxFuture;
 use runningcoach_data::native_transport::{NativePlatform, NativeTransport};
-use runningcoach_data::preference_records::AppPreferences;
+use runningcoach_data::preference_records::{AppPreferences, PlanRecord};
 use runningcoach_data::preferences_access::{
     PreferencesAccess, PreferencesAccessException, SharedPreferencesTransform,
 };
 use runningcoach_data::reservation::ResourceSet;
 use runningcoach_test_upstream::{Interval, LoopbackUpstream, SyntheticIntervals};
 
-#[derive(Default)]
 struct Preferences {
     scopes: Mutex<Vec<ResourceSet>>,
+    value: AppPreferences,
+}
+
+impl Preferences {
+    fn with_value(value: AppPreferences) -> Self {
+        Self {
+            scopes: Mutex::new(Vec::new()),
+            value,
+        }
+    }
 }
 
 impl PreferencesAccess for Preferences {
@@ -34,7 +43,7 @@ impl PreferencesAccess for Preferences {
         resources: &'a ResourceSet,
     ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
         self.scopes.lock().unwrap().push(resources.clone());
-        Box::pin(std::future::ready(Ok(AppPreferences::default())))
+        Box::pin(std::future::ready(Ok(self.value.clone())))
     }
 
     fn update_scoped<'a>(
@@ -42,7 +51,8 @@ impl PreferencesAccess for Preferences {
         _resources: &'a ResourceSet,
         transform: SharedPreferencesTransform,
     ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
-        Box::pin(std::future::ready(Ok(transform(AppPreferences::default()))))
+        let next = transform(self.value.clone());
+        Box::pin(std::future::ready(Ok(next)))
     }
 }
 
@@ -90,7 +100,19 @@ async fn calendar_holder_reads_through_native_client_and_loopback_upstream() {
         },
     );
     reads.select(SyntheticIntervals::RUNNER).unwrap();
-    let preferences = Arc::new(Preferences::default());
+    let mut value = AppPreferences::default();
+    value.plans.insert(
+        SyntheticIntervals::PLAN_FOLDER.to_string(),
+        PlanRecord {
+            folder_id: SyntheticIntervals::PLAN_FOLDER,
+            owner_id: SyntheticIntervals::COACH.to_string(),
+            athlete_id: SyntheticIntervals::RUNNER.to_string(),
+            method: "DANIELS".to_string(),
+            requested_start_date: Some(SyntheticIntervals::today()),
+            ..PlanRecord::default()
+        },
+    );
+    let preferences = Arc::new(Preferences::with_value(value));
     let session = Arc::new(AppSession::new(
         reads,
         Arc::new(WriteCoordinator::new()),
@@ -130,6 +152,22 @@ async fn calendar_holder_reads_through_native_client_and_loopback_upstream() {
             ],
         ),
         preferences.scopes.lock().unwrap().last().unwrap()
+    );
+    assert_eq!(
+        snapshot
+            .folders
+            .iter()
+            .find(|folder| folder.id == SyntheticIntervals::PLAN_FOLDER.to_string())
+            .and_then(|folder| folder.method.as_deref()),
+        Some("DANIELS"),
+        "the production constructor must use 03's validated plan reader"
+    );
+    assert!(
+        !snapshot
+            .notices
+            .iter()
+            .any(|notice| notice.code == "PLAN_SETTINGS_UNKNOWN"),
+        "a valid selected record has trustworthy settings"
     );
     let key = snapshot
         .weeks

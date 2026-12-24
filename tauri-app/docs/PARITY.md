@@ -65,6 +65,12 @@ and requires a byte-for-byte match:
 cargo test -p runningcoach-app --test calendar_read_parity
 ```
 
+The 2026-12-24 final wiring adds record-aware, non-differential contract evidence around that
+corpus: the native production constructor reads an owner/selected-athlete/folder-bound
+`PlanRecord`, validates method, moved-link and complete-deletion behavior, and reruns mapping after
+a month-only event read. Foreign, malformed, unreadable and absent records remain unowned; those
+paths are contract tests rather than regenerated Kotlin golden rows.
+
 ## Comparison contract
 
 The Rust integration tests reconstruct the original request and run the Rust validator/generator.

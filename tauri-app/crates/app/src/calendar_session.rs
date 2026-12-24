@@ -207,8 +207,7 @@ impl CalendarSession for AppCalendarSession {
     }
 }
 
-/// The 03-owned validated records this holder is allowed to consume. Production remains
-/// unavailable until that codec/read service is registered; local events still render.
+/// The 03-owned validated records this holder is allowed to consume.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CalendarPlanReadScope {
     pub owner_id: String,
@@ -252,13 +251,4 @@ impl Default for CalendarPlanContext {
 
 pub trait CalendarPlanReads: MaybeSend + MaybeSync {
     fn read(&self, scope: CalendarPlanReadScope) -> CalendarPlanContext;
-}
-
-#[derive(Debug, Default)]
-pub struct UnavailableCalendarPlanReads;
-
-impl CalendarPlanReads for UnavailableCalendarPlanReads {
-    fn read(&self, _scope: CalendarPlanReadScope) -> CalendarPlanContext {
-        CalendarPlanContext::default()
-    }
 }

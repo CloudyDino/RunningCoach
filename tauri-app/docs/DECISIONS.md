@@ -2649,4 +2649,22 @@ batches. Decisions:
   `IntervalsClient`, begin an intent, reserve resources or register a write/recovery route. This
   lets Calendar and Suggestions consume the same policy while 05 continues to own and keep the
   production write gate disabled.
+## 2026-12-24 — Slice 04 final: validated record-aware Calendar reads
+
+- **Production Calendar composes 03's reader once, at `CalendarHolder::from_session`.** Desktop
+  and Wasm already construct through that method, so both targets consume the same
+  `SharedCalendarPlanReads` without target-specific ownership inference or a second adapter.
+- **Record state remains fail-closed and read-additive.** Only a validated `Found` record supplies
+  a method, moved-event identity, recorded complete deletion or prior/applied origin. A foreign,
+  absent, malformed or unreadable record contributes no owned state and never hides readable
+  upstream events.
+- **Month navigation refreshes the plan record against that month’s event IDs.** A month-only
+  load now repeats scoped preference and workout reads before projection; otherwise moved-event
+  evidence first visible in the new month could remain unresolved.
+- **No-plan is not unknown plan settings.** The notice is emitted only when a selected owner
+  folder lacks trustworthy settings. This keeps the explicit no-plan state distinct while
+  preserving unknown/missing record visibility for a selected folder.
+- **Tests use the real 03 reader.** Holder tests now inject `SharedCalendarPlanReads`; the native
+  F1/F5b integration seeds a scoped plan record through the production constructor and verifies
+  the method label. The TypeScript fixture is presentation evidence only.
 

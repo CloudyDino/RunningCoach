@@ -27,7 +27,7 @@ function readSteps(steps: Step[] = []): CalendarReadWorkoutStep[] {
     }]);
 }
 
-function readEntry(item: CalendarEntry): CalendarReadEntry {
+function readEntry(item: CalendarEntry, selectedFolder: string | null, appliedFolder: string | null): CalendarReadEntry {
   const status = item.status === "Done" ? "COMPLETED" : item.status === "Missed" ? "MISSED"
     : item.status === "Not in the plan" ? "UNPLANNED" : item.status === "Not applied" ? "PLANNED" : "PLANNED";
   const workout = item.workout;
@@ -45,7 +45,7 @@ function readEntry(item: CalendarEntry): CalendarReadEntry {
     plannedTimeSec: workout?.minutes == null ? null : workout.minutes * 60,
     deEmphasised: item.restricted,
     notApplied: item.status === "Not applied",
-    fromAppliedPlan: false,
+    fromAppliedPlan: selectedFolder !== appliedFolder && item.workout?.planId === appliedFolder,
     paceMissSecPerMi: run?.paceMiss ?? null,
     event: workout ? {
       id: workout.id,
@@ -184,7 +184,7 @@ class FixtureCalendar implements CalendarBridge {
         day: day.day,
         inMonth: !day.outside,
         today: day.day === this.state!.today,
-        entries: day.entries.map(readEntry),
+        entries: day.entries.map(entry => readEntry(entry, this.selectedFolder, this.state!.athlete.appliedPlanId)),
         spans: day.spans.map(span => readSpan(span, day.day)),
       }));
       return {

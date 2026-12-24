@@ -161,6 +161,19 @@ Screenshot captures include `dark-1440-calendar-drawer`, `dark-960-calendar-over
 Slice 10 must run `capture.mjs` with the complete Kotlin screenshot directory and retain the
 comparison output; this checkout only contains the two older Calendar documentation images.
 
+## 2026-12-24 — Slice 04 final: validated plan-record reads
+
+Desktop and web now construct Calendar with 03's `SharedCalendarPlanReads`; the production read
+path no longer falls back to an unavailable plan-record reader. Method labels, authoritative moved
+links, complete deletions and prior-plan origin come only from records bound to the connected
+owner, selected athlete and owner folder. Missing, foreign, malformed or unreadable records leave
+live events visible and the plan settings unknown; an explicit no-plan selection is not reported as
+unknown settings. Month changes rerun the scoped plan-record read for newly returned event IDs.
+
+`FixtureCalendar` remains presentation-only. Its prior-origin marker is now derived from the
+selected/applied folder relationship rather than always false; `SharedPlanRead` and production
+composition are covered by Rust/native tests instead of treating the fixture as backend evidence.
+
 **Coverage owed by 05.** 04 C removed four Playwright journeys that exercised stub writes, because
 the read-only screen no longer offers those actions. 05 C–E must restore equivalent journeys
 against the real routes (not stubs): "calendar swaps, deletes and restores a workout; navigates to
@@ -178,6 +191,7 @@ move/delete and prior-plan data.
 `CalendarHolder::from_session` intentionally still uses `UnavailableCalendarPlanReads`; this batch
 does not flip Calendar's visible plan wiring. Every Plan write and Realign member remains
 unavailable, and no plan recovery handler, commissioning-enabled write or write command was added.
+
 ## 2026-12-23 — Slice 05 A: checked availability contract
 
 `Services` now exposes one 05-owned `openSpanEditor` ticket issuer and typed `saveSpan`,
