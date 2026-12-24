@@ -12,13 +12,45 @@ import {
   type SessionSnapshotV1,
 } from "@runningcoach/ui";
 
+type CanonicalSessionSnapshotV1 = SessionSnapshotV1 & {
+  selectionEpoch?: number | null;
+  dashboardGeneration: number;
+  dashboardSelectionEpoch: number | null;
+};
+
+function canonicalSnapshot(value: SessionSnapshotV1): SessionSnapshotV1 {
+  const snapshot = value as CanonicalSessionSnapshotV1;
+  if (!Number.isSafeInteger(snapshot.dashboardGeneration)
+    || snapshot.dashboardGeneration < 0) {
+    throw new AdapterError(
+      "SESSION_CLOSED",
+      "subscribe",
+      "The Dashboard session revision is invalid.",
+    );
+  }
+  if (snapshot.dashboard != null
+    && (snapshot.dashboardGeneration !== snapshot.generation
+      || (snapshot.dashboardSelectionEpoch ?? null) !== (snapshot.selectionEpoch ?? null))) {
+    return {
+      ...snapshot,
+      dashboard: null,
+      dashboardGeneration: snapshot.generation,
+      dashboardSelectionEpoch: snapshot.selectionEpoch ?? null,
+    };
+  }
+  return snapshot;
+}
+
 const bridge: SessionBridge = {
   async subscribe(listener) {
-    const unlisten = await listen<SessionSnapshotV1>("runningcoach:session-state", event => listener(event.payload));
+    const unlisten = await listen<SessionSnapshotV1>(
+      "runningcoach:session-state",
+      event => listener(canonicalSnapshot(event.payload)),
+    );
     return () => { void unlisten(); };
   },
-  snapshot() {
-    return invoke<SessionSnapshotV1>("session_snapshot");
+  async snapshot() {
+    return canonicalSnapshot(await invoke<SessionSnapshotV1>("session_snapshot"));
   },
   recover(request) {
     return invoke("recover", { ...request } satisfies RecoverRequest).then(() => undefined);
@@ -57,11 +89,21 @@ const settingsBridge = {
     return invoke<SettingsSnapshot>("settings_set_ceiling", { edit });
   },
 } satisfies NonNullable<NonNullable<ConstructorParameters<typeof AdapterServices>[2]>["settings"]>;
+const dashboardBridge = {
+  refresh() {
+    return invoke("dashboard_refresh").then(() => undefined);
+  },
+};
 
 /** Desktop-only composition of the typed F4 bridge with the unavailable later-slice routes. */
 export class TauriServices extends AdapterServices {
   constructor() {
-    super(bridge, [], { calendar: calendarBridge, auth: authBridge, settings: settingsBridge });
+    super(bridge, [], {
+      dashboard: dashboardBridge,
+      calendar: calendarBridge,
+      auth: authBridge,
+      settings: settingsBridge,
+    });
   }
 }
 

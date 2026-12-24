@@ -3,7 +3,8 @@ import type { Day } from "../dates";
 import { estimate } from "../workoutSteps";
 import type {
   AthleteState, CalendarEntry, CalendarState, DashboardState, DistanceWeek, EntryStatus, FitnessDay, FitnessState, Group, Phase,
-  Plan, Readiness, SeasonState, Span, Suggestion, SuggestionFilter, SuggestionsState, TimeOffState, Workout,
+  DashboardEntryV1, DashboardReadDTO, DashboardWorkoutStepV1, Plan, Readiness, SeasonState, Span, Step, Suggestion, SuggestionFilter,
+  SuggestionsState, TimeOffState, Workout, Zone,
 } from "./types";
 
 // The stub's stand-ins for the Kotlin holders' state builders. Each names what will produce it for real.
@@ -13,11 +14,20 @@ const countOf = (n: number, noun: string) => `${n} ${n === 1 ? noun : `${noun}s`
 
 // BACKEND: runningcoach-domain FormZone (intervals.icu's form zones) and the athlete's Form display setting.
 const ZONES = ["High risk", "Optimal", "Grey zone", "Fresh", "Transition"];
-export function fitnessState(points: Omit<FitnessDay, "form">[], percent: boolean): FitnessState {
+export function fitnessState(
+  points: Array<Pick<FitnessDay, "day" | "fitness" | "fatigue" | "projected">>,
+  percent: boolean,
+): FitnessState {
   const floors = [-30, -10, 5, percent ? 20 : 25];
   const days = points.map(p => {
     const raw = p.fitness - p.fatigue;
-    return { day: p.day, fitness: p.fitness, fatigue: p.fatigue, projected: !!p.projected, form: percent && p.fitness ? raw / p.fitness * 100 : raw };
+    const displayForm = percent && p.fitness > 0 ? raw / p.fitness * 100 : percent ? null : raw;
+    return {
+      day: p.day, fitness: p.fitness, fatigue: p.fatigue, projected: !!p.projected,
+      formRaw: raw, formDisplay: displayForm,
+      formPlot: displayForm === null ? null : percent ? Math.min(100, Math.max(-100, displayForm)) : displayForm,
+      form: displayForm ?? 0,
+    };
   });
   const current = days.filter(p => !p.projected).at(-1) ?? days[0];
   const zoneOf = (value: number) => ZONES[floors.filter(f => (percent ? Math.round(value) : value) >= f).length];
@@ -99,7 +109,7 @@ function hardShare(workout: Workout) {
 
 export interface DashboardInputs {
   athlete: AthleteState; today: Day; percent: boolean;
-  fitness: Omit<FitnessDay, "form">[]; readiness?: Omit<Readiness, "title">;
+  fitness: Array<Pick<FitnessDay, "day" | "fitness" | "fatigue" | "projected">>; readiness?: Omit<Readiness, "title">;
 }
 // BACKEND: DashboardHolder over runningcoach-data activity, wellness and calendar reads.
 export function dashboardState({ athlete, today, percent, fitness, readiness }: DashboardInputs): DashboardState {
@@ -110,7 +120,7 @@ export function dashboardState({ athlete, today, percent, fitness, readiness }: 
   const history: DistanceWeek[] = runs.length ? Array.from({ length: 13 }, (_, i) => {
     const start = addDays(monday, (i - 12) * 7);
     const end = addDays(start, 7);
-    const week = { start, easy: 0, quality: 0, unplanned: 0 };
+    const week = { start, easy: 0, quality: 0, unplanned: 0, splitKnown: true };
     for (const run of runs) {
       if (run.day < start || run.day >= end) continue;
       const workout = run.workoutId ? byId.get(run.workoutId) : undefined;
@@ -119,6 +129,7 @@ export function dashboardState({ athlete, today, percent, fitness, readiness }: 
       week.quality += hard;
       week.easy += run.miles - hard;
     }
+
     return week;
   }) : [];
   const totals = history.map(w => w.easy + w.quality + w.unplanned);
@@ -146,15 +157,21 @@ export function dashboardState({ athlete, today, percent, fitness, readiness }: 
     },
     history,
     ahead: plan && index >= 0 ? plan.weeks.slice(index + 1, index + 5).map(w => ({ start: w.start, miles: w.miles })) : [],
-    today: todays, next: upcoming.find(w => w.day > today),
+    today: upcoming.filter(w => w.day === today),
+    next: upcoming.find(w => w.day > today),
     upcoming: Array.from({ length: 7 }, (_, i) => {
       const day = addDays(today, i);
-      return { day, workout: upcoming.find(w => w.day === day) };
+      return { day, workouts: upcoming.filter(w => w.day === day) };
     }),
     planApplied: !!plan, calendarWorkouts: workouts.length,
     readiness: runs.length && readiness ? { ...readiness, title } : null,
     fitness: fitnessState(runs.length ? fitness.filter(p => p.day >= addDays(today, -42)) : [], percent),
-    suggestions: { rows: suggestionSummary(suggestions), count: actionable(suggestions) },
+    read: { state: "ready", loading: false, error: null, loadedAt: null },
+    analysis: {
+      state: "ready", loading: false, error: null,
+      rows: suggestionSummary(suggestions), count: actionable(suggestions), writableCount: actionable(suggestions),
+    },
+    suggestions: { rows: suggestionSummary(suggestions), count: actionable(suggestions), writableCount: actionable(suggestions) },
     runs: runs.slice(0, 10),
     // BACKEND: runningcoach-domain Daniels pace table from the athlete's fitness anchor.
     paces: runs.length ? { vdot: 47.2, rows: [
@@ -162,6 +179,171 @@ export function dashboardState({ athlete, today, percent, fitness, readiness }: 
       { label: "Threshold (T)", zone: "Threshold", pace: [425, 435] }, { label: "Interval (I)", zone: "Interval", pace: [388, 394] },
       { label: "Repetition (R)", zone: "Repetition", pace: [363, 369] },
     ] } : null,
+  };
+}
+
+const METRES_PER_MILE = 1609.344;
+
+function readKind(entry: DashboardEntryV1): Workout["kind"] {
+  if (entry.race || entry.kind === "RACE") return "Race";
+  if (entry.kind === "LONG") return "Long";
+  switch (entry.zone?.toUpperCase()) {
+    case "T": case "SUB_T": case "SUBT": case "SUB-T": return "Threshold";
+    case "I": case "R": return "Intervals";
+    default: return "Easy";
+  }
+}
+
+function readWorkoutStep(step: DashboardWorkoutStepV1): Step {
+  const zone = readZone(step.zone);
+  return {
+    label: step.label || zone,
+    zone,
+    ...(step.durationSec == null ? {} : { seconds: step.durationSec }),
+    ...(step.distanceM == null ? {} : step.distanceUnit === "km"
+      ? { km: step.distanceM / 1000 }
+      : { miles: step.distanceM / METRES_PER_MILE }),
+    ...(step.paceSecPerMi ? { pace: step.paceSecPerMi } : {}),
+    ...(step.reps == null ? {} : { reps: step.reps }),
+    ...(step.steps == null ? {} : { steps: step.steps.map(readWorkoutStep) }),
+  };
+}
+
+function readZone(zone: string): Zone {
+  switch (zone.toUpperCase()) {
+    case "M": return "Marathon";
+    case "SUB_T": case "SUBT": case "SUB-T": return "Sub-threshold";
+    case "T": return "Threshold";
+    case "I": return "Interval";
+    case "R": return "Repetition";
+    default: return "Easy";
+  }
+}
+
+function readWorkout(entry: DashboardEntryV1, planId?: string | null): Workout {
+  return {
+    id: entry.workoutId ?? entry.eventId ?? entry.activityId ?? `${entry.date}:${entry.title}`,
+    day: entry.date, title: entry.title, kind: readKind(entry), miles: (entry.plannedDistanceM ?? 0) / METRES_PER_MILE,
+    minutes: (entry.plannedTimeSec ?? 0) / 60, notes: "", distanceMissing: entry.plannedDistanceM == null,
+    ...(entry.steps.length ? { steps: entry.steps.map(readWorkoutStep) } : {}),
+    ...(planId ? { planId } : {}),
+  };
+}
+
+/** Project the versioned 02 wire DTO to the screen state; no Dashboard values are invented here. */
+export function dashboardReadState(dto: DashboardReadDTO): DashboardState {
+  const today = dto.today;
+  const plan = dto.plan;
+  const weekStart = dto.weeks.at(-1)?.start as Day | undefined;
+  const currentWeek = dto.weeks.at(-1);
+  const previousWeek = dto.weeks.at(-2);
+  const completedWeeks = dto.weeks.slice(0, -1);
+  const todayWorkouts = plan?.today.map(entry => readWorkout(entry, plan.planId)) ?? [];
+  const upcoming = Array.from({ length: 7 }, (_, offset) => {
+    const day = addDays(today ?? weekStart ?? "1970-01-01" as Day, offset);
+    return { day, workouts: plan?.upcoming.filter(entry => entry.date === day)
+      .map(entry => readWorkout(entry, plan.planId)) ?? [] };
+  });
+  const planned = plan?.planId == null ? undefined : plan.thisWeek
+    .filter(entry => entry.fromAppliedPlan && entry.workoutId != null && entry.status.toUpperCase() !== "NOTE")
+    .reduce((state, entry) => {
+    const status = entry.status.toUpperCase();
+    state.runs += status !== "NOTE" ? 1 : 0;
+    state.done += status === "COMPLETED" ? 1 : 0;
+    state.miles += (entry.plannedDistanceM ?? 0) / METRES_PER_MILE;
+    if (status === "PLANNED" && today && entry.date >= today) state.toGo += (entry.plannedDistanceM ?? 0) / METRES_PER_MILE;
+    return state;
+  }, { runs: 0, done: 0, miles: 0, toGo: 0 });
+  const seasonDto = plan?.season;
+  const seasonState: SeasonState | null = seasonDto ? {
+    planName: seasonDto.season.planName, start: seasonDto.season.start, weeksLeft: seasonDto.season.weeksLeft,
+    weeks: seasonDto.season.weeks.map(week => ({ phase: week.phase, race: week.race, down: week.down })),
+    current: seasonDto.season.current ?? undefined, marker: seasonDto.marker ?? undefined,
+    spans: seasonDto.spans, position: seasonDto.position,
+    headerDetail: `${seasonDto.season.planName}${seasonDto.season.weekNumber == null ? "" : `, week ${seasonDto.season.weekNumber} of ${seasonDto.season.fullWeeks}`}`,
+    race: seasonDto.season.race ? {
+      date: seasonDto.season.race.date, distanceM: seasonDto.season.race.distanceM,
+      goalSeconds: seasonDto.season.race.goalSec,
+    } : null,
+    daysToGo: seasonDto.season.daysToGo,
+  } : null;
+  const fitness = dto.fitness ? (() => {
+    const zones = ["High risk", "Optimal", "Grey zone", "Fresh", "Transition"];
+    const floors = [-30, -10, 5, dto.fitness!.formAsPercent ? 20 : 25];
+    const points = dto.fitness!.days.map(point => ({
+      day: point.date, fitness: point.fitness, fatigue: point.fatigue, projected: point.projected,
+      form: point.formDisplay ?? 0, formRaw: point.formRaw, formDisplay: point.formDisplay, formPlot: point.formPlot,
+    }));
+    const current = points.find(point => point.day === dto.fitness!.current);
+    const zone = dto.fitness!.days.find(point => point.date === dto.fitness!.current)?.zone;
+    const zoneNames = { HIGH_RISK: "High risk", OPTIMAL: "Optimal", GREY: "Grey zone", FRESH: "Fresh", TRANSITION: "Transition" } as const;
+    return {
+      points, percent: dto.fitness!.formAsPercent, zones, floors,
+      ...(current ? { current: { ...current, zone: zone ? zoneNames[zone] : "Unknown" } } : {}),
+    };
+  })() : null;
+  const analysis = dto.analysis ?? {
+    state: "idle" as const, loading: false, error: null, rows: [], count: 0, writableCount: 0,
+  };
+  return {
+    season: seasonState,
+    week: {
+      start: weekStart ?? today ?? "1970-01-01" as Day,
+      miles: (currentWeek?.distanceM ?? 0) / METRES_PER_MILE,
+      runs: currentWeek?.runCount ?? 0,
+      lastWeek: (previousWeek?.distanceM ?? 0) / METRES_PER_MILE,
+      average: completedWeeks.reduce((sum, week) => sum + week.distanceM, 0) / Math.max(1, completedWeeks.length) / METRES_PER_MILE,
+      recentRuns: dto.weeks.reduce((sum, week) => sum + week.runCount, 0), ...(planned ? { planned } : {}),
+    },
+    history: dto.weeks.map(week => {
+      const splitKnown = week.easyDistanceM != null && week.hardDistanceM != null
+        && week.unplannedDistanceM != null;
+      return {
+        start: week.start as Day,
+        easy: (week.easyDistanceM ?? 0) / METRES_PER_MILE,
+        quality: (week.hardDistanceM ?? 0) / METRES_PER_MILE,
+        unplanned: (week.unplannedDistanceM ?? week.distanceM) / METRES_PER_MILE,
+        splitKnown,
+      };
+    }),
+    ahead: plan?.plannedWeeks.map(week => ({ start: week.start, miles: week.distanceM / METRES_PER_MILE })) ?? [],
+    today: todayWorkouts, next: plan?.upcoming.filter(entry => today && entry.date > today)
+      .map(entry => readWorkout(entry, plan.planId))[0],
+    upcoming, planApplied: plan?.planId != null, calendarWorkouts: plan?.upcoming.length ?? 0,
+    readiness: dto.readiness ? {
+      verdict: dto.readiness.verdict, title: dto.readiness.title, detail: dto.readiness.detail,
+      rows: dto.readiness.rows.map(row => ({
+        label: row.title, value: row.value, start: row.bandStart, end: row.bandEnd,
+        ...(row.marker === null ? {} : { marker: row.marker }), worse: row.worse, trend: row.trend,
+        format: row.title === "Sleep" ? "sleep" as const : row.title === "HRV" ? "hrv" as const : "restingHr" as const,
+      })),
+    } : null,
+    fitness, read: {
+      state: dto.error ? "error" : dto.loading ? "loading" : "ready",
+      loading: dto.loading, error: dto.error,
+      loadedAt: dto.loadedAt ? Date.parse(dto.loadedAt) : null,
+    },
+    analysis,
+    suggestions: { rows: analysis.rows, count: analysis.count, writableCount: analysis.writableCount },
+    runs: dto.recent.map(run => ({
+      id: run.id, day: run.date, title: run.name, miles: (run.distanceM ?? 0) / METRES_PER_MILE,
+      minutes: (run.movingTimeSec ?? run.elapsedTimeSec ?? 0) / 60, hard: false,
+      distanceMissing: run.distanceM == null,
+      ...(run.movingPaceSecPerMi == null ? {} : { pace: run.movingPaceSecPerMi }),
+      ...(run.averageHeartrate == null ? {} : { heartRate: run.averageHeartrate }),
+      elapsedSeconds: run.elapsedTimeSec, movingSeconds: run.movingTimeSec,
+    })),
+    paces: plan?.paceCard.rows.length ? {
+      vdot: plan.paceCard.vdot, rows: plan.paceCard.rows.map(row => ({
+        label: row.label, zone: readZone(row.zone),
+        pace: [row.fastSecPerMi, row.slowSecPerMi],
+      })),
+      estimated: plan.pacesEstimated, projected: plan.pacesProjected,
+      startDate: plan.pacesStartDate, beforeStart: plan.pacesBeforeStart,
+    } : null,
+    planUnavailable: dto.planUnavailable, noPlanApplied: dto.noPlanApplied, localRecordMissing: dto.localRecordMissing,
+    ceiling: dto.ceilingM == null ? null : dto.ceilingM / METRES_PER_MILE,
+    loadedAt: dto.loadedAt ? Date.parse(dto.loadedAt) : null,
   };
 }
 

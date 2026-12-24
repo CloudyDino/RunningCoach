@@ -1,16 +1,19 @@
 import type {
-  AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, SettingsSnapshot,
-  Unavailable, GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
-  TimeOffSnapshot, CalendarEditCapability,
+  AppEvent, AppState, CalendarReadState, DashboardReadDTO, Loadable, RecoverRequest, ServiceErrorCode,
+  ServiceFailure, Services, SettingsSnapshot, Unavailable, GeneratorState, PlanDraftEdit, SpanEditorTarget,
+  SpanEditorTicket, SpanSaveOperation, SpanWriteResult, TimeOffSnapshot, CalendarEditCapability,
 } from "./types";
 import { timeOffFromSnapshot } from "./timeOff";
 import type { Day } from "../dates";
+import { dashboardReadState } from "./projections";
 
 export interface SessionSnapshotV1 {
   schemaVersion?: number;
   generation: number;
   revision: number;
+  selectionEpoch?: number | null;
   state?: AppState;
+  dashboard?: DashboardReadDTO | Loadable<DashboardReadDTO> | null;
   calendar?: CalendarReadState | null;
   timeOff?: TimeOffSnapshot | null;
   availability?: "disconnected" | "connected" | "unavailable";
@@ -19,6 +22,8 @@ export interface SessionSnapshotV1 {
   athleteIds?: string[];
   athleteNames?: Record<string, string>;
   selectedAthleteId?: string | null;
+  dashboardGeneration?: number;
+  dashboardSelectionEpoch?: number | null;
   inFlightAthletes?: string[];
   auth?: {
     starting: boolean;
@@ -54,6 +59,12 @@ export interface CalendarBridge {
   chooseMethod(request: { reference: string; revision: number; method: string }): Promise<CalendarEditCapability>;
 }
 
+/** 02's internal read contribution. It deliberately does not add a Services command. */
+export interface DashboardContribution {
+  refresh(): Promise<void>;
+}
+export type DashboardBridge = DashboardContribution;
+
 export interface AvailabilityBridge {
   openSpanEditor(target: SpanEditorTarget): Promise<SpanEditorTicket>;
   saveSpan(operation: SpanSaveOperation): Promise<SpanWriteResult>;
@@ -69,6 +80,7 @@ export interface SettingsBridge {
 
 /** Optional screen bridges a target composes in once their slice is wired; absent means unavailable. */
 export interface ScreenBridges {
+  dashboard?: DashboardContribution;
   plan?: PlanReadBridge;
   calendar?: CalendarBridge;
   availability?: AvailabilityBridge;
@@ -148,7 +160,8 @@ function readSnapshot(value: SessionSnapshotV1): SessionSnapshotV1 {
     || !Number.isSafeInteger(value.revision) || value.revision < 0
     || (value.state !== undefined && (!value.state || typeof value.state !== "object"))
     || (value.calendar != null && typeof value.calendar !== "object")
-    || (value.state === undefined && value.calendar == null
+    || (value.dashboard != null && typeof value.dashboard !== "object")
+    || (value.state === undefined && value.calendar == null && value.dashboard == null
       && !["disconnected", "connected", "unavailable"].includes(value.availability ?? ""))) {
     throw new AdapterError("SERVICE_ERROR", "subscribe", failureMessages.SERVICE_ERROR!);
   }
@@ -197,7 +210,7 @@ function appState(snapshot: SessionSnapshotV1): AppState {
     lock: snapshot.inFlightAthletes?.length ? { reason: "A plan write is still running." } : null,
     updatedAt: null,
     today: date,
-    dashboard: { loading: false, error: "Dashboard is not connected to a read service in this build." },
+    dashboard: dashboardLoadable(snapshot.dashboard),
     calendar: snapshot.calendar
       ? {
         month: snapshot.calendar.month ?? `${date.slice(0, 7)}-01` as Day,
@@ -221,6 +234,34 @@ function appState(snapshot: SessionSnapshotV1): AppState {
   };
 }
 
+function dashboardLoadable(
+  dashboard: SessionSnapshotV1["dashboard"],
+): Loadable<NonNullable<AppState["dashboard"]["value"]>> {
+  if (!dashboard) {
+    return { loading: false, error: "Dashboard is not connected to a read service in this build." };
+  }
+  if (!("schemaVersion" in dashboard)) {
+    return {
+      loading: dashboard.loading,
+      ...(dashboard.error ? { error: dashboard.error } : {}),
+      ...(dashboard.value ? { value: dashboardReadState(dashboard.value) } : {}),
+    };
+  }
+  return {
+    loading: dashboard.loading,
+    ...(dashboard.error ? { error: dashboard.error } : {}),
+    value: dashboardReadState(dashboard),
+  };
+}
+
+function snapshotDashboardValue(
+  dashboard: SessionSnapshotV1["dashboard"],
+): DashboardReadDTO | undefined {
+  if (!dashboard) return undefined;
+  if ("schemaVersion" in dashboard) return dashboard;
+  return dashboard.value;
+}
+
 /**
  * F4's target-neutral state adapter. Platform entry points supply only the narrow bridge;
  * all non-F4 members remain unavailable until their owning slice registers them.
@@ -241,6 +282,7 @@ export class AdapterServices implements Services {
     bridges: ScreenBridges = {},
   ) {
     this.plan = bridges.plan;
+    this.dashboard = bridges.dashboard;
     this.calendarBridge = bridges.calendar;
     this.availability = bridges.availability;
     this.authBridge = bridges.auth;
@@ -248,6 +290,7 @@ export class AdapterServices implements Services {
   }
 
   private readonly plan: PlanReadBridge | undefined;
+  private readonly dashboard: DashboardContribution | undefined;
   private readonly calendarBridge: CalendarBridge | undefined;
   private readonly availability: AvailabilityBridge | undefined;
   private readonly authBridge: AuthBridge | undefined;
@@ -310,7 +353,7 @@ export class AdapterServices implements Services {
     this.revision = snapshot.revision;
     if (snapshot.state || snapshot.availability) {
       const next = snapshot.state ?? appState(snapshot);
-      const state = snapshot.calendar
+      let state = snapshot.calendar
         ? {
           ...next,
           availableTabs: next.availableTabs
@@ -324,10 +367,28 @@ export class AdapterServices implements Services {
         : snapshot.timeOff
           ? { ...next, timeOff: timeOffFromSnapshot(snapshot.timeOff) }
           : next;
+      if (snapshot.dashboard !== undefined) {
+        const dashboard = dashboardLoadable(snapshot.dashboard);
+        const actionable = dashboard.value?.analysis.writableCount;
+        state = {
+          ...state,
+          dashboard,
+          ...(actionable == null ? {} : {
+            suggestions: {
+              ...state.suggestions,
+              actionable,
+            },
+          }),
+          ...(snapshotDashboardValue(snapshot.dashboard)?.today
+            ? { today: snapshotDashboardValue(snapshot.dashboard)!.today! }
+            : {}),
+        };
+      }
       this.latestState = this.latestSettings ? this.withSettings(state, this.latestSettings) : state;
       this.emit({ type: "state", state: this.latestState });
       return;
     }
+
     if (snapshot.calendar) {
       this.emit({ type: "calendar", calendar: snapshot.calendar });
       return;
@@ -375,6 +436,7 @@ export class AdapterServices implements Services {
         Promise.all([
           ...this.refreshContributions.map(load => load()),
           ...(this.calendarBridge ? [this.calendarBridge.refresh()] : []),
+          ...(this.dashboard ? [this.dashboard.refresh()] : []),
         ]),
         this.settings ? this.settings.refresh().catch(error => {
           if (!this.latestState?.connection && scrubError(error, "refresh").code === "UNAVAILABLE") return undefined;

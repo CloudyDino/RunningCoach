@@ -31,6 +31,7 @@ export interface WasmSession {
   calendarSelectEntry(request: { key: string | null }): void | Promise<void>;
   calendarPrepareEdit(request: { entryKey: string; revision: number }): CalendarEditCapability | Promise<CalendarEditCapability>;
   calendarChooseMethod(request: { reference: string; revision: number; method: string }): CalendarEditCapability | Promise<CalendarEditCapability>;
+  dashboardRefresh(): void | Promise<void>;
   availabilityOpenSpanEditor(target: SpanEditorTarget): unknown | Promise<unknown>;
   availabilitySaveSpan(operation: SpanSaveOperation): unknown | Promise<unknown>;
   availabilityDeleteSpan(request: { checkedRowRef: string }): unknown | Promise<unknown>;
@@ -38,6 +39,35 @@ export interface WasmSession {
 }
 
 type WasmInitializer = (module: WasmSession, port: ReturnType<BrowserCredentialStore["wasmPort"]>) => void;
+
+type CanonicalSessionSnapshotV1 = SessionSnapshotV1 & {
+  selectionEpoch?: number | null;
+  dashboardGeneration: number;
+  dashboardSelectionEpoch: number | null;
+};
+
+function canonicalSnapshot(value: SessionSnapshotV1): SessionSnapshotV1 {
+  const snapshot = value as CanonicalSessionSnapshotV1;
+  if (!Number.isSafeInteger(snapshot.dashboardGeneration)
+    || snapshot.dashboardGeneration < 0) {
+    throw new AdapterError(
+      "SESSION_CLOSED",
+      "subscribe",
+      "The Dashboard session revision is invalid.",
+    );
+  }
+  if (snapshot.dashboard != null
+    && (snapshot.dashboardGeneration !== snapshot.generation
+      || (snapshot.dashboardSelectionEpoch ?? null) !== (snapshot.selectionEpoch ?? null))) {
+    return {
+      ...snapshot,
+      dashboard: null,
+      dashboardGeneration: snapshot.generation,
+      dashboardSelectionEpoch: snapshot.selectionEpoch ?? null,
+    };
+  }
+  return snapshot;
+}
 
 function createComposition(initializer: WasmInitializer, initialRedirect: OAuthRedirect) {
   const sessionStorage = new WebStorage(window.sessionStorage);
@@ -76,13 +106,13 @@ function createComposition(initializer: WasmInitializer, initialRedirect: OAuthR
   const bridge: SessionBridge = {
     async subscribe(listener) {
       const module = await loadSession();
-      const dispose = await module.session_subscribe(listener);
+      const dispose = await module.session_subscribe(snapshot => listener(canonicalSnapshot(snapshot)));
       if (typeof dispose !== "function") throw new Error("The Wasm subscription did not return disposal.");
       return dispose;
     },
     async snapshot() {
       const module = await loadSession();
-      return module.session_snapshot();
+      return canonicalSnapshot(await module.session_snapshot());
     },
     async recover(request) {
       const module = await loadSession();
@@ -192,11 +222,19 @@ function createComposition(initializer: WasmInitializer, initialRedirect: OAuthR
     },
   };
 
+  const dashboardBridge = {
+    async refresh() {
+      const module = await loadSession();
+      await module.dashboardRefresh();
+    },
+  };
+
   return {
     bridge,
     authBridge,
     calendarBridge,
     settingsBridge,
+    dashboardBridge,
     ready: async () => { await loadSession(); },
   };
 }
@@ -218,8 +256,14 @@ export class WasmServices extends AdapterServices {
     initializer: WasmInitializer = (module, port) => module.browser_configure(port),
     initialRedirect: OAuthRedirect = { type: "none" },
   ) {
-    const { bridge, authBridge, calendarBridge, settingsBridge, ready } = createComposition(initializer, initialRedirect);
-    super(bridge, [], { calendar: calendarBridge, auth: authBridge, settings: settingsBridge });
+    const { bridge, authBridge, calendarBridge, settingsBridge, dashboardBridge, ready }
+      = createComposition(initializer, initialRedirect);
+    super(bridge, [], {
+      dashboard: dashboardBridge,
+      calendar: calendarBridge,
+      auth: authBridge,
+      settings: settingsBridge,
+    });
     this.readyPromise = ready;
   }
 

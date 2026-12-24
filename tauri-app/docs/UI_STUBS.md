@@ -283,3 +283,16 @@ boundaries. Batch B adds the real app-layer read context, fresh fingerprint rech
 per-athlete summary publisher, but intentionally exposes no Svelte service or public command yet.
 No `// BACKEND:` Dashboard/Suggestions row is retired by B; batch C/D owns the visible Dashboard,
 and 01/06 own their respective subscriber and page wiring.
+
+## 2026-12-24 — Slice 02 C Dashboard projection and adapters
+
+Dashboard no longer depends on fabricated paces, readiness, Form, fitness or suggestion summary in
+the real desktop/Wasm adapter: both consume `DashboardStateV1` through the optional Dashboard
+bridge and B's one summary publisher. Nested workout steps, current paces, split uncertainty,
+elapsed/moving time and absolute/percent Form remain explicit in that DTO. The fixture entry keeps
+the existing synthetic Dashboard solely for screenshots and local UI coverage.
+
+Production still does not advertise the Dashboard tab: `availableTabs` is `["Calendar",
+"Settings"]` (or `["Settings"]`) until 01 A1–A3 is integrated. That is the only intentional route
+gate. Adding `"Dashboard"` alongside the authenticated tabs will enable the already-wired screen;
+there is no stub fallback behind it.

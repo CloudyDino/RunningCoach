@@ -42,18 +42,27 @@ export interface Step {
 export type WorkoutKind = "Easy" | "Long" | "Threshold" | "Intervals" | "Race" | "Strength";
 export interface Workout {
   id: string; day: Day; title: string; kind: WorkoutKind; miles: number; minutes: number;
-  notes: string; planId?: string; deviation?: string; steps?: Step[];
+  notes: string; planId?: string; deviation?: string; steps?: Step[]; distanceMissing?: boolean;
 }
 export interface Run {
   id: string; day: Day; title: string; miles: number; minutes: number; hard: boolean; race?: boolean; workoutId?: string;
   /** Moving pace, s/mi. */
   pace?: number; heartRate?: number;
+  distanceMissing?: boolean;
+  /** Canonical elapsed and moving duration, in seconds. */
+  elapsedSeconds?: number | null; movingSeconds?: number | null;
   /** How far the work ran from its target band, s/mi; negative is fast. */
   paceMiss?: number;
 }
 
-/** A day of Fitness and Fatigue, with Form in the display the athlete chose (Kotlin FitnessChartView's points). */
-export interface FitnessDay { day: Day; fitness: number; fatigue: number; form: number; projected: boolean }
+/** One actual or upstream-projected Fitness sample. */
+export interface FitnessDay {
+  day: Day; fitness: number; fatigue: number; projected: boolean;
+  /** Absolute server Form, its selected display value, and the clamped plot value. */
+  formRaw?: number | null; formDisplay?: number | null; formPlot?: number | null;
+  /** Legacy fixture name for the selected display value. */
+  form: number;
+}
 /** Kotlin's fitness card state: Form shown as a percent of fitness or absolute, and intervals.icu's zones (lowest first). */
 export interface FitnessState {
   points: FitnessDay[]; percent: boolean;
@@ -66,7 +75,9 @@ export interface ReadinessMetric {
   format: "hrv" | "restingHr" | "sleep";
 }
 export interface Readiness { verdict: "Ready" | "Easier" | "Unknown"; title: string; detail: string; rows: ReadinessMetric[] }
-export interface DistanceWeek { start: Day; easy: number; quality: number; unplanned: number }
+export interface DistanceWeek {
+  start: Day; easy: number; quality: number; unplanned: number; splitKnown: boolean;
+}
 export type Phase = "Base" | "Build" | "Peak" | "Taper";
 /** The Dashboard's season strip, as Kotlin's Season. */
 export interface SeasonState {
@@ -79,11 +90,24 @@ export interface SeasonState {
   position: string;
   /** "Spring Half, week 2 of 16", the page heading's detail. */
   headerDetail?: string;
-  race?: { date: Day; distance?: string; goal?: string }; daysToGo?: number;
+  race?: {
+    date: Day; distance?: string | null; goal?: string | null;
+    distanceM?: number | null; goalSeconds?: number | null;
+  } | null; daysToGo?: number | null;
+}
+export type DashboardReadStatus = "idle" | "loading" | "ready" | "error";
+export interface DashboardReadStateStatus {
+  state: DashboardReadStatus; loading: boolean; error: string | null; loadedAt: number | null;
+}
+export interface DashboardAnalysisState {
+  state: DashboardReadStatus; loading: boolean; error: string | null;
+  rows: { title: string; detail: string }[];
+  /** The displayed actionable rows and the independently counted writable suggestions. */
+  count: number; writableCount: number;
 }
 /** Kotlin DashboardState. */
 export interface DashboardState {
-  season?: SeasonState;
+  season?: SeasonState | null;
   week: {
     start: Day; miles: number; runs: number; lastWeek: number; average: number; recentRuns: number;
     /** This week's plan: its run count, how many are done and the distance still to go. */
@@ -92,12 +116,96 @@ export interface DashboardState {
   history: DistanceWeek[];
   /** The plan's next weeks after this one, drawn outlined. */
   ahead: { start: Day; miles: number }[];
-  today?: Workout; next?: Workout; upcoming: { day: Day; workout?: Workout }[]; planApplied: boolean; calendarWorkouts: number;
+  /** All planned workouts today, and true rest rows for every day in the next seven. */
+  today: Workout[]; next?: Workout; upcoming: { day: Day; workouts: Workout[] }[];
+  planApplied: boolean; calendarWorkouts: number;
   readiness: Readiness | null;
-  fitness: FitnessState;
-  suggestions: { rows: { title: string; detail: string }[]; count: number };
+  fitness: FitnessState | null;
+  /** Canonical explicit states, while `suggestions` remains the fixture-compatible projection. */
+  read: DashboardReadStateStatus;
+  analysis: DashboardAnalysisState;
+  suggestions: { rows: { title: string; detail: string }[]; count: number; writableCount?: number };
   runs: Run[];
-  paces: { vdot: number; rows: { label: string; zone: Zone; pace: [number, number] }[] } | null;
+  paces: {
+    vdot: number | null;
+    rows: { label: string; zone: Zone; pace: [number, number] | null }[];
+    estimated?: boolean; projected?: boolean; startDate?: Day | null; beforeStart?: boolean;
+  } | null;
+  planUnavailable?: boolean; noPlanApplied?: boolean; localRecordMissing?: boolean;
+  ceiling?: number | null; loadedAt?: number | null;
+}
+export interface DashboardEntryV1 {
+  date: Day; title: string; status: string; kind: "EASY" | "LONG" | "QUALITY" | "RACE"; zone: string | null; race: boolean;
+  plannedDistanceM: number | null; plannedTimeSec: number | null;
+  elapsedTimeSec: number | null; movingTimeSec: number | null;
+  paceSecPerKm: number | null; paceSecPerMi: number | null;
+  workoutId: string | null; eventId: string | null; activityId: string | null;
+  fromAppliedPlan: boolean;
+  steps: DashboardWorkoutStepV1[];
+}
+export interface DashboardWorkoutStepV1 {
+  label: string; zone: string; durationSec: number | null; distanceM: number | null; distanceUnit: string | null;
+  paceSecPerMi: [number, number] | null; intensity: string; reps: number | null; steps: DashboardWorkoutStepV1[] | null;
+}
+export interface DashboardFitnessDayV1 {
+  date: Day; fitness: number; fatigue: number;
+  formRaw: number | null; formDisplay: number | null; formPlot: number | null;
+  zone: "TRANSITION" | "FRESH" | "GREY" | "OPTIMAL" | "HIGH_RISK" | null; projected: boolean;
+}
+export interface DashboardFitnessV1 {
+  schemaVersion: number; today: Day; current: Day | null; formAsPercent: boolean;
+  dashProjected: boolean; days: DashboardFitnessDayV1[];
+}
+export interface DashboardReadinessV1 {
+  schemaVersion: number; verdict: "Ready" | "Easier" | "Unknown"; title: string; detail: string;
+  rows: {
+    title: string; value: string; bandStart: number; bandEnd: number; marker: number | null;
+    worse: boolean; trend: number[];
+  }[];
+}
+export interface DashboardSeasonV1 {
+  schemaVersion: number;
+  season: {
+    planName: string; start: Day;
+    weeks: { phase: Phase; race: boolean; down: boolean; past: boolean }[];
+    current: number | null; weekNumber: number | null; fullWeeks: number;
+    race: { date: Day; distanceM: number | null; goalSec: number | null } | null;
+    daysToGo: number | null; weeksLeft: number;
+  };
+  spans: { text: string; first: number; last: number }[]; marker: string | null; position: string;
+}
+/** Exact versioned JSON shape published by the Dashboard Rust projection. */
+export interface DashboardReadDTO {
+  schemaVersion: number; athleteId: string; loading: boolean; error: string | null; today: Day | null;
+  recent: {
+    id: string; date: Day; name: string; distanceM: number | null;
+    elapsedTimeSec: number | null; movingTimeSec: number | null;
+    movingPaceSecPerKm: number | null; movingPaceSecPerMi: number | null; averageHeartrate: number | null;
+  }[];
+  weeks: {
+    start: string; distanceM: number; movingTimeSec: number; runCount: number;
+    easyDistanceM: number | null; hardDistanceM: number | null; unplannedDistanceM: number | null;
+  }[];
+  readiness: DashboardReadinessV1 | null; fitness: DashboardFitnessV1 | null;
+  plan: {
+    planId: string | null; planName: string | null; thisWeek: DashboardEntryV1[]; today: DashboardEntryV1[];
+    upcoming: DashboardEntryV1[]; plannedWeeks: { start: Day; distanceM: number }[];
+    paceCard: {
+      vdot: number | null;
+      rows: { zone: string; label: string; fastSecPerMi: number; slowSecPerMi: number }[];
+    };
+    activeSpan: { kind: string; first: Day; last: Day; name: string } | null;
+    planWeek: string | null; season: DashboardSeasonV1 | null;
+    pacesEstimated: boolean; pacesProjected: boolean; pacesStartDate: Day | null; pacesBeforeStart: boolean;
+  } | null;
+  planUnavailable: boolean; noPlanApplied: boolean; ceilingM: number | null; loadedAt: string | null;
+  localRecordMissing: boolean;
+  effectiveForm: {
+    schemaVersion: number; display: "FOLLOW_INTERVALS" | "PERCENT_OF_FITNESS" | "ABSOLUTE";
+    formAsPercent: boolean; ownerReadFailed: boolean;
+  };
+  /** Added only by a composed 02 summary contribution; rows never replace the writable count. */
+  analysis?: DashboardAnalysisState;
 }
 /** A holder's state while it reads: Kotlin's loading flag and read failure beside its last value. */
 export interface Loadable<T> { loading: boolean; error?: string; value?: T }

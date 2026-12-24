@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chrono::Duration;
-use runningcoach_data::maybe_send::{BoxFuture, MaybeSend, MaybeSync};
+use runningcoach_data::maybe_send::BoxFuture;
 use runningcoach_domain::analytics;
 use runningcoach_domain::calendar_span::EventSpans;
 use runningcoach_domain::constants::RUN_TYPES;
@@ -19,9 +19,7 @@ use crate::history_analysis;
 use crate::preference_read_resources::preference_read_resources;
 use crate::shared_plan_read::{self, SharedPlanRead, SharedPlanReadScope};
 
-pub trait EffectiveFormRead: MaybeSend + MaybeSync {
-    fn as_percent(&self) -> bool;
-}
+pub use crate::dashboard_holder::effective_form::EffectiveFormRead;
 
 pub struct FakeEffectiveFormRead {
     pub as_percent: bool,

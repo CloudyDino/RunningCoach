@@ -21,15 +21,18 @@
   const ahead = $derived(dashboard?.ahead ?? []);
   const chartHistory = $derived(history.map(w => w.easy + w.quality + w.unplanned));
   const chartStacks = $derived(history.map(w => [
-    { value: distanceIn(w.unplanned, units), color: "var(--history)" },
-    { value: distanceIn(w.easy, units), color: "var(--cyan)" },
-    { value: distanceIn(w.quality, units), color: "var(--tempo)" },
+    ...(!w.splitKnown ? [{ value: distanceIn(w.unplanned, units), color: "var(--history)" }] : [
+      { value: distanceIn(w.unplanned, units), color: "var(--history)" },
+      { value: distanceIn(w.easy, units), color: "var(--cyan)" },
+      { value: distanceIn(w.quality, units), color: "var(--tempo)" },
+    ]),
   ]));
   const lastStart = $derived((ahead.at(-1) ?? history.at(-1))?.start);
+  const noPlan = $derived(dashboard?.noPlanApplied === true || !!dashboard && !dashboard.planApplied && !dashboard.planUnavailable);
   const period = $derived(history.length && lastStart ? `${shortDate(history[0].start)} – ${shortDate(addDays(lastStart, 6))} ${addDays(lastStart, 6).slice(0, 4)}` : "");
   const chartTicks = $derived([...history, ...ahead].map(w => w.start));
-  const workout = $derived(dashboard?.today);
-  const workoutSet = $derived(workout?.steps ? mainSet(workout.steps) : undefined);
+  const workouts = $derived(dashboard?.today ?? []);
+  const workoutSet = (workout: Workout) => workout.steps ? mainSet(workout.steps) : undefined;
   const recent = $derived(dashboard?.runs ?? []);
   const dayLabel = (day: Day) => `${weekdays[weekday(day)]} ${Number(day.slice(-2))}`;
   const kindColor = (kind: Workout["kind"]) => kind === "Threshold" ? zoneColor.Threshold : kind === "Intervals" ? zoneColor.Interval
@@ -37,7 +40,7 @@
   const seasonColor = (item: SeasonState["weeks"][number]) => item.race ? "var(--race-color)" : item.phase === "Peak" ? "var(--pink)"
     : item.phase === "Build" ? "var(--tempo)" : item.phase === "Taper" ? "var(--accent)" : "var(--past)";
   const sliceStep = $derived(strip ? 100 / strip.weeks.length : 0);
-  const countdown = (value: SeasonState) => value.daysToGo === undefined ? undefined
+  const countdown = (value: SeasonState) => value.daysToGo == null ? undefined
     : value.daysToGo === 0 ? ["Race day"] : [`${value.daysToGo}`, value.daysToGo === 1 ? "day" : "days"];
   const metricText = (values: number[], format: string) => values.map(v => format === "sleep"
     ? `${Math.floor(v / 3600)}h ${Math.round(v % 3600 / 60)}m` : `${Math.round(v)}`).join(", ");
@@ -53,7 +56,12 @@
         {#if strip.race}
           <p class="caption">Race · {strip.planName}</p>
           <h2>{displayDate(strip.race.date)}</h2>
-          {#if strip.race.distance || strip.race.goal}<small>{[strip.race.distance, strip.race.goal && `goal ${strip.race.goal}`].filter(Boolean).join(" · ")}</small>{/if}
+          {#if strip.race.distance || strip.race.goal || strip.race.distanceM != null || strip.race.goalSeconds != null}
+            <small>{[
+              strip.race.distanceM != null ? distance(strip.race.distanceM / 1609.344, units) : strip.race.distance,
+              strip.race.goalSeconds != null ? `goal ${duration(strip.race.goalSeconds / 60)}` : strip.race.goal && `goal ${strip.race.goal}`,
+            ].filter(Boolean).join(" · ")}</small>
+          {/if}
         {:else}
           <p class="caption">Plan</p>
           <h2>{strip.planName}</h2>
@@ -98,30 +106,37 @@
       <header class="row spread"><h2>Running distance by week</h2>
         {#if history.length}<small>{period}{ahead.length ? ` · ${ahead.length} ${ahead.length === 1 ? "week" : "weeks"} planned` : ""}</small>{/if}
       </header>
-      <div class="row muted legend"><span>Easy</span><span>Threshold and faster</span><span>Not in the plan</span><span>Planned</span><span>Ceiling</span></div>
+      <div class="row muted legend"><span>Easy</span><span>Threshold and faster</span><span>Not in the plan</span>
+        {#if history.some(week => !week.splitKnown)}<span>Unclassified</span>{/if}<span>Planned</span><span>Ceiling</span></div>
       {#if chartHistory.length}
         <Bars label={`Running distance by week (${unitLabel(units)})`} unit={unitLabel(units)}
           values={[...chartHistory, ...ahead.map(w => w.miles)].map(v => distanceIn(v, units))} stacks={chartStacks}
           planned={week.planned ? distanceIn(week.planned.miles, units) : undefined} described={chartTicks.map(day => `Week of ${shortDate(day)}`)}
           highlight={history.length - 1} outlined={ahead.map((_, i) => i + history.length)}
-          ceiling={distanceIn(session.preferences.ceiling, units)} />
+          ceiling={distanceIn(dashboard.ceiling ?? session.preferences.ceiling, units)} />
       {:else}<p class="muted">No runs in the last 12 weeks.</p>{/if}
     </section>
   </div>
   <div class="today-grid">
     <section class="card stack">
       <p class="caption">Today · {weekdays[weekday(today)]} {shortDate(today)}</p>
-      {#if workout}
-        <div class="today-head">
-          <h2>{workout.title}</h2>
-          <div class="today-figures">
-            <strong class="numeric">{workout.kind === "Strength" ? duration(workout.minutes) : distance(workout.miles, units)}</strong>
-            {#if workoutSet?.pace}<small class="numeric pace"><i style:background={zoneColor[workoutSet.zone]} aria-hidden="true"></i>{zoneCode[workoutSet.zone] ?? workoutSet.zone} pace {paceRange(workoutSet.pace, units)}</small>{/if}
+      {#if workouts.length}
+        {#each workouts as workout (workout.id)}
+          <div class="today-workout">
+            <div class="today-head">
+              <h2>{workout.title}</h2>
+              <div class="today-figures">
+                <strong class="numeric">{workout.kind === "Strength" ? duration(workout.minutes) : workout.distanceMissing ? "–" : distance(workout.miles, units)}</strong>
+                {#if workoutSet(workout)?.pace}<small class="numeric pace"><i style:background={zoneColor[workoutSet(workout)!.zone]} aria-hidden="true"></i>{zoneCode[workoutSet(workout)!.zone] ?? workoutSet(workout)!.zone} pace {paceRange(workoutSet(workout)!.pace!, units)}</small>{/if}
+              </div>
+            </div>
+            <Profile kind={workout.kind} steps={workout.steps} />
+            {#if workout.steps?.length}<small>{stepRows(workout.steps, units === "Kilometres").map(r => r.text).join(" · ")}</small>{/if}
           </div>
-        </div>
-        <Profile kind={workout.kind} steps={workout.steps} />
-        {#if workout.steps?.length}<small>{stepRows(workout.steps, units === "Kilometres").map(r => r.text).join(" · ")}</small>{/if}
+        {/each}
       {:else if dashboard.planApplied}<h2>Rest day</h2>
+      {:else if noPlan}<p class="muted">No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.</p>
+      {:else if dashboard.planUnavailable}<p class="muted">Today's workouts could not be read.</p>
       {:else}<p class="muted">No plan is applied. Generate one on the Plan page, or apply one in intervals.icu.</p>{/if}
       {#if dashboard.next}{const next = $derived(dashboard.next)}<small>{next.day === addDays(today, 1) ? `Tomorrow: ${next.title}` : `Next: ${dayLabel(next.day)} · ${next.title}`}</small>{/if}
     </section>
@@ -143,6 +158,7 @@
             <strong class="numeric">{metric.value}</strong>
           {/each}
         </div>
+        {#if dashboard.readiness.rows.some(metric => metric.trend.length > 0)}
         <details><summary>Show 14-day trends</summary>
           {#each dashboard.readiness.rows as metric (metric.label)}
             {const low = $derived(Math.min(...metric.trend))}
@@ -154,20 +170,25 @@
             </svg>
           {/each}
         </details>
+        {/if}
       {:else}<h2>Not enough wellness data</h2>{/if}
     </section>
     <section class="card stack suggestions">
-      <header class="row"><h2>Suggestions</h2>{#if dashboard.suggestions.count}<span class="tag">{dashboard.suggestions.count}</span>{/if}</header>
-      {#each dashboard.suggestions.rows as row (row.title)}
+      <header class="row"><h2>Suggestions</h2>{#if dashboard.analysis.writableCount}<span class="tag">{dashboard.analysis.writableCount}</span>{/if}</header>
+      {#if dashboard.analysis.error}<p class="notice" role="status">{dashboard.analysis.error}</p>{/if}
+      {#if dashboard.analysis.loading}<p class="muted" role="status">Analysing…</p>{:else}
+      {#each dashboard.analysis.rows as row (row.title)}
         <button class="ghost summary-row" onclick={() => navigate("Suggestions")}>
           <span><strong>{row.title}</strong><small>{row.detail}</small></span><Icon name="Next" />
         </button>
       {:else}
         <p class="muted">{dashboard.planApplied ? "Nothing to change right now." : dashboard.calendarWorkouts ? "Nothing to change in your calendar workouts." : "No plan is applied."}</p>
       {/each}
+      {/if}
     </section>
   </div>
-  <Fitness fitness={dashboard.fitness} />
+  {#if dashboard.fitness}<Fitness fitness={dashboard.fitness} />
+  {:else}<section class="card stack"><h2>Fitness</h2><p class="muted">{dashboard.read.error ? "Fitness could not be read from intervals.icu." : "Reading fitness…"}</p></section>{/if}
   <div class="bottom-grid">
     <section class="card stack">
       <header class="row spread"><h2>Recent runs</h2>
@@ -177,29 +198,40 @@
         <div class="table-wrap"><table class="runs">
           <thead><tr><th class="caption">Date</th><th class="caption">Run</th><th class="caption num">Distance</th><th class="caption num">Elapsed</th><th class="caption num">Pace</th><th class="caption num">Avg HR</th></tr></thead>
           <tbody>{#each recent as run (run.id)}
-            <tr><td class="muted">{shortDate(run.day)}</td><td>{run.title}</td><td class="numeric num">{distance(run.miles, units)}</td>
-              <td class="numeric num">{duration(run.minutes)}</td><td class="numeric num">{run.pace ? paceValue(run.pace, units) : "–"}</td>
-              <td class="numeric num">{run.heartRate ? `${run.heartRate} bpm` : "–"}</td></tr>
+            <tr><td class="muted">{shortDate(run.day)}</td><td>{run.title}</td><td class="numeric num">{run.distanceMissing ? "–" : distance(run.miles, units)}</td>
+              <td class="numeric num">{run.elapsedSeconds === null ? "–" : duration((run.elapsedSeconds ?? run.minutes * 60) / 60)}</td><td class="numeric num">{run.pace != null ? paceValue(run.pace, units) : "–"}</td>
+              <td class="numeric num">{run.heartRate != null ? `${run.heartRate} bpm` : "–"}</td></tr>
           {/each}</tbody>
         </table></div>
       {:else}<p class="muted">No runs in the last 12 weeks.</p>{/if}
     </section>
     <div class="stack">
       <section class="card stack">
-        <header class="row spread"><h2>Current paces</h2>{#if dashboard.paces}<strong class="numeric">VDOT {dashboard.paces.vdot.toFixed(1)}</strong>{/if}</header>
+        <header class="row spread"><h2>Current paces</h2>{#if dashboard.paces?.vdot != null}<strong class="numeric">VDOT {dashboard.paces.vdot.toFixed(1)}</strong>{/if}</header>
         {#if dashboard.paces}
           <table class="paces"><tbody>{#each dashboard.paces.rows as row (row.label)}
-            <tr><th scope="row"><span class="dot" style:background={zoneColor[row.zone]}></span>{row.label}</th><td class="numeric num">{paceRange(row.pace, units)}</td></tr>
+            <tr><th scope="row"><span class="dot" style:background={zoneColor[row.zone]}></span>{row.label}</th><td class="numeric num">{row.pace ? paceRange(row.pace, units) : "–"}</td></tr>
           {/each}</tbody></table>
+          {#if dashboard.paces.beforeStart}
+            <small>Paces are from the plan before it starts.</small>
+          {:else if dashboard.paces.projected}
+            <small>Paces use the plan's projected fitness anchor.</small>
+          {:else if dashboard.paces.estimated}
+            <small>Paces are estimated from recent runs.</small>
+          {:else if dashboard.paces.startDate}
+            <small>Paces are from the applied plan.</small>
+          {/if}
         {:else}<p class="muted">No anchor</p>{/if}
       </section>
       <section class="card stack">
         <header class="row spread"><h2>Next 7 days</h2><small>{shortDate(today)} – {shortDate(addDays(today, 6))}</small></header>
-        <ul class="next-days">{#each dashboard.upcoming as item (item.day)}
+        <ul class="next-days" aria-label="Next seven days">{#each dashboard.upcoming as item (item.day)}
           <li><span class="muted">{dayLabel(item.day)}</span>
-            {#if item.workout}
-              <span class="chip" style:border-color={kindColor(item.workout.kind)}><span class="dot" style:background={kindColor(item.workout.kind)}></span>
-                <span class="grow">{item.workout.title}</span><small class="numeric">{distance(item.workout.miles, units)}</small></span>
+            {#if item.workouts.length}
+              <span class="day-workouts">{#each item.workouts as workout (workout.id)}
+                <span class="chip" style:border-color={kindColor(workout.kind)}><span class="dot" style:background={kindColor(workout.kind)}></span>
+                  <span class="grow">{workout.title}</span><small class="numeric">{workout.distanceMissing ? "–" : distance(workout.miles, units)}</small></span>
+              {/each}</span>
             {:else}<span class="muted">Rest</span>{/if}
           </li>
         {/each}</ul>
@@ -237,6 +269,7 @@
   .today-grid h2 { font-size: 1.12rem; }
   .today-head { display: flex; justify-content: space-between; align-items: start; gap: var(--gap); }
   .today-head h2 { font-size: 1.3rem; }
+  .today-workout + .today-workout { border-top: 1px solid var(--active); padding-top: var(--gap); }
   .today-figures { display: grid; justify-items: end; gap: 4px; }
   .today-figures strong { font-size: 1.15rem; }
   .pace { display: inline-flex; align-items: center; gap: 6px; }
@@ -260,6 +293,7 @@
   .next-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .next-days li { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); align-items: center; gap: 10px; font-size: .9rem; }
   .chip { display: flex; align-items: center; border: 1px solid; border-radius: 7px; padding: 3px 8px; min-width: 0; }
+  .day-workouts { display: grid; gap: 5px; min-width: 0; }
   .chip .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 999px) {
     .today-grid, .week, .bottom-grid { grid-template-columns: 1fr; }

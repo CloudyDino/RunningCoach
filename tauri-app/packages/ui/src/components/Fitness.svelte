@@ -12,8 +12,13 @@
   const scale = $derived<[number, number]>(percent ? [-40, 30] : [-40, 35]);
   const share = (value: number) => (Math.min(Math.max(value, scale[0]), scale[1]) - scale[0]) / (scale[1] - scale[0]);
   const edges = $derived([scale[0], ...floors, scale[1]]);
-  const figure = (value: number) => `${Math.round(value)}`.replace("-", "−");
-  const currentForm = $derived(current?.form ?? 0);
+  const figure = (value: number | null | undefined) => value == null ? "–" : `${Math.round(value)}`.replace("-", "−");
+  const displayForm = (point: FitnessState["points"][number]) =>
+    point.formDisplay !== undefined ? point.formDisplay : point.form;
+  const plotForm = (point: FitnessState["points"][number]) =>
+    point.formPlot !== undefined ? point.formPlot : point.form;
+  const currentForm = $derived(current ? displayForm(current) : null);
+  const currentPlotForm = $derived(current ? plotForm(current) ?? 0 : 0);
 
   const chartWidth = 640;
   const plotRight = 560;
@@ -28,8 +33,8 @@
     .map((p, i) => (projected ? i >= Math.max(0, todayIndex) : i <= todayIndex) ? `${x(i)},${rate(p[field])}` : "")
     .filter(Boolean).join(" ");
   const mondays = $derived(points.map((p, i) => ({ p, i })).filter(({ p }) => weekday(p.day) === 0));
-  const formMin = $derived(Math.min(scale[0], ...points.map(p => p.form)));
-  const formMax = $derived(Math.max(scale[1], ...points.map(p => p.form)));
+  const formMin = $derived(Math.min(scale[0], ...points.map(plotForm).filter((v): v is number => v != null)));
+  const formMax = $derived(Math.max(scale[1], ...points.map(plotForm).filter((v): v is number => v != null)));
   const formY = (n: number) => 6 + 96 - (n - formMin) / (formMax - formMin) * 96;
   const last = $derived(points.at(-1));
 </script>
@@ -53,7 +58,7 @@
             <rect x={from + 1} y="6" width={Math.max(1, to - from - 2)} height="7" rx="2" fill={zoneColors[i]} opacity=".5" />
             <text x={(from + to) / 2} y="30" text-anchor="middle">{zone}</text>
           {/each}
-          <circle cx={share(currentForm) * 300} cy="9.5" r="5.5" fill="var(--ink)" stroke="var(--panel)" stroke-width="1.5" />
+          {#if currentForm != null}<circle cx={share(currentPlotForm) * 300} cy="9.5" r="5.5" fill="var(--ink)" stroke="var(--panel)" stroke-width="1.5" />{/if}
         </svg>
       </div>
       <div>
@@ -85,7 +90,7 @@
               {const high = $derived(i < floors.length ? floors[i] : formMax)}
               <rect x="4" y={formY(high)} width={plotRight - 4} height={formY(low) - formY(high)} fill={zoneColors[i]} opacity=".12" />
             {/each}
-            <polyline points={points.map((p, i) => `${x(i)},${formY(p.form)}`).join(" ")} fill="none" stroke="var(--accent)" stroke-width="1.5" />
+            <polyline points={points.flatMap((p, i) => plotForm(p) == null ? [] : [`${x(i)},${formY(plotForm(p)!)}`]).join(" ")} fill="none" stroke="var(--accent)" stroke-width="1.5" />
           </svg>
         {/if}
       </div>
@@ -96,7 +101,7 @@
         <table>
           <thead><tr><th>Date</th><th>Fitness</th><th>Fatigue</th><th>Form{percent ? " (%)" : ""}</th></tr></thead>
           <tbody>{#each points as point (point.day)}
-            <tr><th scope="row">{displayDate(point.day)}{point.projected ? " · Projected" : ""}</th><td>{Math.round(point.fitness)}</td><td>{Math.round(point.fatigue)}</td><td>{figure(point.form)}</td></tr>
+            <tr><th scope="row">{displayDate(point.day)}{point.projected ? " · Projected" : ""}</th><td>{Math.round(point.fitness)}</td><td>{Math.round(point.fatigue)}</td><td>{figure(displayForm(point))}</td></tr>
           {/each}</tbody>
         </table>
       </div>

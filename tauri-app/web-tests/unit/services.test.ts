@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  AdapterServices, type CalendarBridge, type PlanReadBridge, type SessionBridge, type SessionSnapshotV1,
-  type SettingsBridge, UnavailableError,
+  AdapterServices, type CalendarBridge, type DashboardContribution, type PlanReadBridge, type SessionBridge,
+  type SessionSnapshotV1, type SettingsBridge, UnavailableError,
 } from "../../packages/ui/src/services/adapter";
 import { fixtureTimeOffSnapshot } from "../../packages/ui/src/services/timeOff";
 import {
   openSpanEditorPolicy, validateSpanResolve, validateSpanSave,
 } from "../../packages/ui/src/services/spanEditor";
 import type {
-  AppEvent as EventType, AppState as StateType, CalendarReadState, GeneratorState, PlanDraft, SettingsSnapshot,
+  AppEvent as EventType, AppState as StateType, CalendarReadState, DashboardReadDTO, GeneratorState, PlanDraft,
+  SettingsSnapshot,
 } from "../../packages/ui/src/services/types";
 
 const state = (name = "state") => ({ marker: name } as unknown as StateType);
@@ -338,6 +339,91 @@ describe("Services adapter", () => {
 
     expect(plan.updateDraft).toHaveBeenCalledWith({ revision: 4, selectionEpoch: 2, draft });
     expect(states.at(-1)?.generator.draftRevision).toBe(5);
+  });
+
+  it("consumes a real Dashboard snapshot without enabling its tab", async () => {
+    const entry = {
+      date: "2026-12-09", title: "Easy", status: "PLANNED", kind: "EASY", zone: "E", race: false,
+      plannedDistanceM: 1609.344, plannedTimeSec: 600, elapsedTimeSec: null, movingTimeSec: null,
+      paceSecPerKm: null, paceSecPerMi: null, workoutId: "w1", eventId: null, activityId: null,
+      fromAppliedPlan: true, steps: [{
+        label: "easy", zone: "E", durationSec: 600, distanceM: 1609.344, distanceUnit: "mi",
+        paceSecPerMi: [530, 580], intensity: "active", reps: null, steps: null,
+      }],
+    } as const;
+    const dashboard = {
+      schemaVersion: 1, athleteId: "i1", loading: false, error: null, today: "2026-12-09",
+      recent: [{
+        id: "a1", date: "2026-12-09", name: "Morning run", distanceM: 1609.344,
+        elapsedTimeSec: 660, movingTimeSec: 620, movingPaceSecPerKm: 385, movingPaceSecPerMi: 620,
+        averageHeartrate: null,
+      }],
+      weeks: [{ start: "2026-12-07", distanceM: 1609.344, movingTimeSec: 620, runCount: 1 }],
+      readiness: null,
+      fitness: {
+        schemaVersion: 1, today: "2026-12-09", current: "2026-12-09", formAsPercent: true, dashProjected: true,
+        days: [{
+          date: "2026-12-09", fitness: 50, fatigue: 55, formRaw: -5, formDisplay: -10,
+          formPlot: -10, zone: "GREY", projected: false,
+        }],
+      },
+      plan: {
+        planId: "p1", planName: "Base", thisWeek: [entry], today: [entry, { ...entry, workoutId: "w2", title: "Strides" }],
+        upcoming: [entry, { ...entry, workoutId: "w2", title: "Strides" }], plannedWeeks: [],
+        paceCard: { vdot: null, rows: [{ zone: "E", label: "Easy (E)", fastSecPerMi: 530, slowSecPerMi: 580 }] },
+        activeSpan: null, planWeek: null, season: null,
+        pacesEstimated: false, pacesProjected: false, pacesStartDate: null, pacesBeforeStart: false,
+      },
+      planUnavailable: false, noPlanApplied: false, ceilingM: null, loadedAt: null, localRecordMissing: false,
+      effectiveForm: { schemaVersion: 1, display: "FOLLOW_INTERVALS", formAsPercent: false, ownerReadFailed: false },
+      analysis: { state: "ready", loading: false, error: null, rows: [], count: 1, writableCount: 3 },
+    } satisfies DashboardReadDTO;
+    const original = { marker: "base", availableTabs: ["Settings"], dashboard: { loading: false } } as unknown as StateType;
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => ({ generation: 1, revision: 1, state: original, dashboard }),
+      recover: async () => {},
+    };
+    const states: StateType[] = [];
+    new AdapterServices(bridge).subscribe(event => { if (event.type === "state") states.push(event.state); });
+    await viWaitFor(() => expect(states).toHaveLength(1));
+
+    expect(states[0].dashboard).toMatchObject({
+      loading: false,
+      value: {
+        planApplied: true,
+        today: [
+          expect.objectContaining({
+            id: "w1", kind: "Easy",
+            steps: [expect.objectContaining({ label: "easy", seconds: 600, miles: 1, pace: [530, 580] })],
+          }),
+          expect.objectContaining({ id: "w2" }),
+        ],
+        upcoming: expect.arrayContaining([expect.objectContaining({ workouts: expect.any(Array) })]),
+        analysis: { writableCount: 3 },
+        fitness: { points: [expect.objectContaining({ formRaw: -5, formDisplay: -10, formPlot: -10 })] },
+        runs: [expect.objectContaining({ elapsedSeconds: 660, movingSeconds: 620, pace: 620 })],
+        paces: { vdot: null },
+      },
+    });
+    expect(states[0].suggestions.actionable).toBe(3);
+    expect(states[0].availableTabs).toEqual(["Settings"]);
+  });
+
+  it("refreshes an optional Dashboard contribution and preserves unavailable state without one", async () => {
+    const dashboard: DashboardContribution = { refresh: vi.fn(async () => {}) };
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => ({ generation: 1, revision: 1, availability: "connected", ownerId: "i1" }),
+      recover: async () => {},
+    };
+    const states: StateType[] = [];
+    const services = new AdapterServices(bridge, [], { dashboard });
+    services.subscribe(event => { if (event.type === "state") states.push(event.state); });
+    await viWaitFor(() => expect(states).toHaveLength(1));
+    expect(states[0].dashboard.error).toContain("not connected");
+    await services.refresh();
+    expect(dashboard.refresh).toHaveBeenCalledOnce();
   });
 });
 

@@ -1,8 +1,16 @@
 //! Shared pure projections from `DashboardFigures.kt`.
 
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
+use runningcoach_domain::analytics;
+use runningcoach_domain::calendar_math::{lead_in_weeks, monday_on_or_before};
 use runningcoach_domain::calendar_span::CalendarSpan;
+use runningcoach_domain::classified_workout::ClassifiedWorkout;
+use runningcoach_domain::hard_days::WorkoutKind;
 use runningcoach_domain::num::KotlinSum;
+use runningcoach_domain::run_activity::RunActivity;
+use runningcoach_domain::workout_model::Zone;
 
 use crate::calendar_month::{DayEntry, EntryState};
 
@@ -15,6 +23,80 @@ pub struct WeekProgress {
     pub missed: usize,
     pub to_go_m: f64,
     pub active_span: Option<CalendarSpan>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct WeekSplit {
+    pub easy_m: f64,
+    pub hard_m: f64,
+}
+
+impl WeekSplit {
+    pub fn matched_m(self) -> f64 {
+        self.easy_m + self.hard_m
+    }
+}
+
+pub fn hard_share(workout: &ClassifiedWorkout) -> Option<f64> {
+    let total = workout.zone_distance_m.values().kotlin_sum();
+    if total <= 0.0 {
+        return matches!(workout.kind, WorkoutKind::Easy | WorkoutKind::Long).then_some(0.0);
+    }
+    Some(
+        workout
+            .zone_distance_m
+            .iter()
+            .filter(|(zone, _)| matches!(zone, Zone::SubT | Zone::T | Zone::I | Zone::R))
+            .map(|(_, distance)| *distance)
+            .kotlin_sum()
+            / total,
+    )
+}
+
+pub fn week_splits(
+    activities: &[RunActivity],
+    matched: impl Fn(&RunActivity) -> Option<ClassifiedWorkout>,
+) -> HashMap<NaiveDate, WeekSplit> {
+    let mut weeks = HashMap::new();
+    for activity in activities
+        .iter()
+        .filter(|activity| analytics::counts_for_volume(activity))
+    {
+        let Some(share) = matched(activity).as_ref().and_then(hard_share) else {
+            continue;
+        };
+        let distance = activity.distance_m.unwrap_or(0.0);
+        let split = weeks
+            .entry(monday_on_or_before(activity.start_date_local.date()))
+            .or_insert(WeekSplit::default());
+        split.easy_m += distance * (1.0 - share);
+        split.hard_m += distance * share;
+    }
+    weeks
+}
+
+/// The Kotlin/oracle week numbering, including a requested-start lead-in week.
+pub fn plan_week(
+    start: NaiveDate,
+    last_day: i32,
+    today: NaiveDate,
+    requested_start: Option<NaiveDate>,
+) -> Option<String> {
+    if today < start {
+        return None;
+    }
+    let index = (today - start).num_days() / 7;
+    let weeks = (last_day as i64) / 7 + 1;
+    if index >= weeks {
+        return None;
+    }
+    let lead_in = i64::from(lead_in_weeks(start, requested_start));
+    let full_week = index + 1 - lead_in;
+    if full_week < 1 {
+        Some("lead-in week".to_string())
+    } else {
+        Some(format!("week {full_week} of {}", weeks - lead_in))
+    }
 }
 
 /// Project one week's Calendar entries as of `today`.

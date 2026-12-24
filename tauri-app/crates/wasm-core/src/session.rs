@@ -18,7 +18,10 @@ use runningcoach_app::calendar_holder::{
 };
 use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1};
 use runningcoach_app::connected_session::ConnectedSession;
-use runningcoach_app::session_graph::{SessionGraph, SessionGraphSlots};
+use runningcoach_app::dashboard_holder::{
+    dashboard_state::DashboardStateV1, DashboardHolder, DashboardRefreshError,
+};
+use runningcoach_app::session_graph::{ServiceSlot, SessionGraph};
 use runningcoach_app::settings_holder::{
     self, CeilingEdit, DisplayPreferencePatch, SettingsCommandErrorV1,
 };
@@ -31,8 +34,12 @@ use wasm_bindgen::prelude::*;
 
 pub const SESSION_SNAPSHOT_SCHEMA: u32 = 1;
 
-pub(crate) type CalendarGraphSlots =
-    SessionGraphSlots<(), (), (), (), (), (), (), (), (), (), CalendarHolder>;
+#[derive(Default)]
+pub struct CalendarGraphSlots {
+    pub calendar: ServiceSlot<CalendarHolder>,
+    pub dashboard: ServiceSlot<DashboardHolder>,
+}
+
 pub(crate) type CalendarGraph = SessionGraph<CalendarGraphSlots>;
 
 thread_local! {
@@ -91,6 +98,23 @@ impl CommandErrorV1 {
         }
     }
 
+    pub fn dashboard(error: DashboardRefreshError) -> Self {
+        match error {
+            DashboardRefreshError::Read(_) => Self {
+                code: "READ".to_string(),
+                message: "The Dashboard could not be read.".to_string(),
+            },
+            DashboardRefreshError::Preferences(_) => Self {
+                code: "PREFERENCES".to_string(),
+                message: "The Dashboard preferences could not be read.".to_string(),
+            },
+            DashboardRefreshError::Stale => Self {
+                code: "STALE_SESSION".to_string(),
+                message: "The Dashboard request belongs to an older selection.".to_string(),
+            },
+        }
+    }
+
     pub fn disposed() -> Self {
         Self {
             code: "DISPOSED".to_string(),
@@ -132,6 +156,9 @@ pub struct SessionSnapshotV1 {
     pub in_flight_athletes: Vec<String>,
     pub finished_writes: u64,
     pub calendar: Option<CalendarStateV1>,
+    pub dashboard: Option<DashboardStateV1>,
+    pub dashboard_generation: u64,
+    pub dashboard_selection_epoch: Option<i64>,
     pub auth: AuthSnapshotV1,
     pub athlete_names: BTreeMap<String, String>,
 }
@@ -380,6 +407,14 @@ impl SessionCore {
         }
         *self.graph.borrow_mut() = Some(Rc::clone(&graph));
         *self.availability.borrow_mut() = SessionAvailabilityV1::Connected;
+        if let Some(dashboard) = graph.slots.dashboard.get_shared() {
+            let weak = Rc::downgrade(self);
+            dashboard.set_listener(move || {
+                if let Some(core) = weak.upgrade() {
+                    core.publish();
+                }
+            });
+        }
         let weak = Rc::downgrade(self);
         let events = graph.events.subscribe(move |_| {
             if let Some(core) = weak.upgrade() {
@@ -415,6 +450,7 @@ impl SessionCore {
             .unwrap_or_default();
         let graph = self.graph.borrow();
         if let Some(graph) = graph.as_ref() {
+            let dashboard = graph.slots.dashboard.get();
             Ok(SessionSnapshotV1 {
                 schema_version: SESSION_SNAPSHOT_SCHEMA,
                 revision,
@@ -428,6 +464,23 @@ impl SessionCore {
                 in_flight_athletes: graph.writes.in_flight().into_iter().collect(),
                 finished_writes: graph.writes.finished_writes(),
                 calendar: graph.slots.calendar.get().map(CalendarHolder::snapshot),
+                dashboard: dashboard.and_then(DashboardHolder::snapshot),
+                dashboard_generation: dashboard.map_or(
+                    graph.session.connection_generation(),
+                    |holder| {
+                        holder
+                            .connection_generation()
+                            .unwrap_or_else(|| graph.session.connection_generation())
+                    },
+                ),
+                dashboard_selection_epoch: dashboard.map_or(
+                    Some(graph.session.reads.selection_epoch()),
+                    |holder| {
+                        holder
+                            .selection_epoch()
+                            .or_else(|| Some(graph.session.reads.selection_epoch()))
+                    },
+                ),
                 auth,
                 athlete_names,
             })
@@ -445,6 +498,9 @@ impl SessionCore {
                 in_flight_athletes: Vec::new(),
                 finished_writes: 0,
                 calendar: None,
+                dashboard: None,
+                dashboard_generation: 0,
+                dashboard_selection_epoch: None,
                 auth,
                 athlete_names,
             })
@@ -468,6 +524,9 @@ impl SessionCore {
                     in_flight_athletes: Vec::new(),
                     finished_writes: 0,
                     calendar: None,
+                    dashboard: None,
+                    dashboard_generation: 0,
+                    dashboard_selection_epoch: None,
                     auth: AuthSnapshotV1::default(),
                     athlete_names: BTreeMap::new(),
                 });
@@ -527,6 +586,14 @@ impl SessionCore {
             .borrow()
             .as_ref()
             .map(|graph| Arc::clone(&graph.session))
+            .ok_or_else(CommandErrorV1::unavailable)
+    }
+
+    fn dashboard(&self) -> Result<Arc<DashboardHolder>, CommandErrorV1> {
+        self.graph
+            .borrow()
+            .as_ref()
+            .and_then(|graph| graph.slots.dashboard.get_shared())
             .ok_or_else(CommandErrorV1::unavailable)
     }
 
@@ -825,6 +892,18 @@ pub async fn calendar_refresh() -> Result<JsValue, JsValue> {
         })
 }
 
+#[wasm_bindgen(js_name = dashboardRefresh)]
+pub async fn dashboard_refresh() -> Result<(), JsValue> {
+    let dashboard = SESSION_CORE
+        .with(|core| core.dashboard())
+        .map_err(export_error)?;
+    dashboard
+        .refresh()
+        .await
+        .map_err(|error| export_error(CommandErrorV1::dashboard(error)))
+        .map(|_| ())
+}
+
 #[wasm_bindgen(js_name = calendarShowMonth)]
 pub async fn calendar_show_month(request: JsValue) -> Result<JsValue, JsValue> {
     let request: CalendarShowMonthRequestV1 =
@@ -1056,6 +1135,18 @@ mod tests {
         assert!(Reflect::get(&value, &JsValue::from_str("athleteNames"))
             .unwrap()
             .is_object());
+        let dashboard = Reflect::get(&value, &JsValue::from_str("dashboard")).unwrap();
+        assert!(dashboard.is_null() || dashboard.is_undefined());
+        assert_eq!(
+            0,
+            Reflect::get(&value, &JsValue::from_str("dashboardGeneration"))
+                .unwrap()
+                .as_f64()
+                .unwrap() as i32
+        );
+        let dashboard_selection_epoch =
+            Reflect::get(&value, &JsValue::from_str("dashboardSelectionEpoch")).unwrap();
+        assert!(dashboard_selection_epoch.is_null() || dashboard_selection_epoch.is_undefined());
         handle.dispose();
         let error: CommandErrorV1 =
             serde_wasm_bindgen::from_value(handle.snapshot().expect_err("disposed"))
@@ -1180,6 +1271,10 @@ mod tests {
                 .expect_err("disconnected edit preparation"),
         )
         .unwrap();
+        assert_eq!("UNAVAILABLE", error.code);
+        let error: CommandErrorV1 =
+            serde_wasm_bindgen::from_value(dashboard_refresh().await.expect_err("no Dashboard"))
+                .unwrap();
         assert_eq!("UNAVAILABLE", error.code);
 
         let invalid = Object::new();

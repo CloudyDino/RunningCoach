@@ -14,6 +14,7 @@ pub const COMMANDS: &[&str] = &[
     "calendar_select_entry",
     "calendar_prepare_edit",
     "calendar_choose_method",
+    "dashboard_refresh",
     "recover",
     "availability_open_span_editor",
     "availability_save_span",

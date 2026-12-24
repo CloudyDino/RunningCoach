@@ -14,6 +14,7 @@ use runningcoach_app::availability_probe::{
 };
 use runningcoach_app::calendar_edit_gate::CalendarEditReadiness;
 use runningcoach_app::calendar_holder::CalendarHolder;
+use runningcoach_app::dashboard_holder::DashboardHolder;
 use runningcoach_app::preferences_services::PreferencesServices;
 use runningcoach_app::session_graph::{ServiceSlot, SessionGraph};
 use runningcoach_app::sign_in_holder::{
@@ -335,10 +336,11 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
             Arc::clone(&session),
             readiness,
         ));
+        let dashboard = DashboardHolder::from_session(Arc::clone(&session));
         session::attach_graph(Rc::new(
             SessionGraph::new(Arc::clone(&session)).with_typed_slots(session::CalendarGraphSlots {
                 calendar: ServiceSlot::registered(calendar),
-                ..Default::default()
+                dashboard: ServiceSlot::registered(dashboard),
             }),
         ));
         session

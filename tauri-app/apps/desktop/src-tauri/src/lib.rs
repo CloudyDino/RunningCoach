@@ -172,6 +172,13 @@ async fn calendar_refresh(
     runtime.calendar_refresh().await
 }
 
+#[tauri::command]
+async fn dashboard_refresh(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+) -> Result<(), CommandErrorV1> {
+    runtime.dashboard_refresh().await
+}
+
 #[tauri::command(rename_all = "camelCase")]
 async fn calendar_show_month(
     runtime: tauri::State<'_, ApplicationRuntime>,
@@ -381,6 +388,7 @@ pub fn run() {
             format_duration,
             session_snapshot,
             calendar_refresh,
+            dashboard_refresh,
             calendar_show_month,
             calendar_select_folder,
             calendar_select_entry,
@@ -498,6 +506,7 @@ mod tests {
             .invoke_handler(tauri::generate_handler![
                 session_snapshot,
                 calendar_refresh,
+                dashboard_refresh,
                 calendar_show_month,
                 calendar_select_folder,
                 calendar_select_entry,
@@ -551,6 +560,7 @@ mod tests {
         );
         for command in [
             "calendar_refresh",
+            "dashboard_refresh",
             "calendar_show_month",
             "calendar_select_folder",
             "calendar_select_entry",

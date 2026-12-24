@@ -15,8 +15,11 @@ use runningcoach_app::calendar_holder::{
 };
 use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1};
 use runningcoach_app::connected_session::ConnectedSession;
+use runningcoach_app::dashboard_holder::{
+    dashboard_state::DashboardStateV1, DashboardHolder, DashboardRefreshError,
+};
 use runningcoach_app::preferences_services::PreferencesServices;
-use runningcoach_app::session_graph::{ServiceSlot, SessionGraph, SessionGraphSlots};
+use runningcoach_app::session_graph::{ServiceSlot, SessionGraph};
 use runningcoach_app::settings_holder::{
     self, CeilingEdit, DisplayPreferencePatch, SettingsCommandErrorV1, SettingsSnapshotV1,
 };
@@ -49,7 +52,13 @@ use tokio::sync::watch;
 pub const SESSION_STATE_EVENT: &str = "runningcoach:session-state";
 pub const SESSION_SNAPSHOT_SCHEMA: u32 = 1;
 
-type CalendarGraphSlots = SessionGraphSlots<(), (), (), (), (), (), (), (), (), (), CalendarHolder>;
+#[derive(Default)]
+struct RuntimeGraphSlots {
+    calendar: ServiceSlot<CalendarHolder>,
+    dashboard: ServiceSlot<DashboardHolder>,
+}
+
+type CalendarGraphSlots = RuntimeGraphSlots;
 type CalendarGraph = SessionGraph<CalendarGraphSlots>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +109,23 @@ impl CommandErrorV1 {
         Self {
             code: "RECOVERY_FAILED".to_string(),
             message: "The recovery action did not complete.".to_string(),
+        }
+    }
+
+    pub fn dashboard(error: DashboardRefreshError) -> Self {
+        match error {
+            DashboardRefreshError::Read(_) => Self {
+                code: "READ".to_string(),
+                message: "The Dashboard could not be read.".to_string(),
+            },
+            DashboardRefreshError::Preferences(_) => Self {
+                code: "PREFERENCES".to_string(),
+                message: "The Dashboard preferences could not be read.".to_string(),
+            },
+            DashboardRefreshError::Stale => Self {
+                code: "STALE_SESSION".to_string(),
+                message: "The Dashboard request belongs to an older selection.".to_string(),
+            },
         }
     }
 
@@ -191,6 +217,9 @@ pub struct SessionSnapshotV1 {
     pub in_flight_athletes: Vec<String>,
     pub finished_writes: u64,
     pub calendar: Option<CalendarStateV1>,
+    pub dashboard: Option<DashboardStateV1>,
+    pub dashboard_generation: u64,
+    pub dashboard_selection_epoch: Option<i64>,
     pub auth: AuthSnapshotV1,
     pub athlete_names: BTreeMap<String, String>,
 }
@@ -629,10 +658,7 @@ impl ApplicationRuntime {
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test(
-        recovery: Arc<RecoveryRouter>,
-        graph: Option<Arc<CalendarGraph>>,
-    ) -> Self {
+    fn for_test(recovery: Arc<RecoveryRouter>, graph: Option<Arc<CalendarGraph>>) -> Self {
         let runtime = Self::new(
             None,
             recovery,
@@ -951,6 +977,14 @@ impl ApplicationRuntime {
         self.calendar()?.refresh_calendar().await
     }
 
+    pub async fn dashboard_refresh(&self) -> Result<(), CommandErrorV1> {
+        self.dashboard()?
+            .refresh()
+            .await
+            .map_err(CommandErrorV1::dashboard)
+            .map(|_| ())
+    }
+
     pub async fn calendar_show_month(
         &self,
         request: CalendarShowMonthRequestV1,
@@ -1028,6 +1062,14 @@ impl ApplicationRuntime {
             .ok_or_else(CalendarCommandErrorV1::unavailable)
     }
 
+    fn dashboard(&self) -> Result<Arc<DashboardHolder>, CommandErrorV1> {
+        read_lock(&self.inner.session)
+            .graph
+            .as_ref()
+            .and_then(|graph| graph.slots.dashboard.get_shared())
+            .ok_or_else(CommandErrorV1::unavailable)
+    }
+
     fn mark_unavailable(&self) {
         write_lock(&self.inner.session).availability = SessionAvailabilityV1::Unavailable;
         self.publish();
@@ -1042,6 +1084,10 @@ impl ApplicationRuntime {
             let mut state = write_lock(&self.inner.session);
             state.graph = Some(Arc::clone(&graph));
             state.availability = SessionAvailabilityV1::Connected;
+        }
+        if let Some(dashboard) = graph.slots.dashboard.get_shared() {
+            let weak = Arc::downgrade(&self.inner);
+            dashboard.set_listener(move || publish_weak(&weak));
         }
         let weak = Arc::downgrade(&self.inner);
         let events = graph.events.subscribe(move |_| publish_weak(&weak));
@@ -1092,6 +1138,7 @@ impl ApplicationRuntime {
         };
         let snapshot_owner_id = (!sign_in.owner_id.is_empty()).then_some(sign_in.owner_id.clone());
         if let Some(graph) = state.graph.as_ref() {
+            let dashboard = graph.slots.dashboard.get();
             SessionSnapshotV1 {
                 schema_version: SESSION_SNAPSHOT_SCHEMA,
                 revision,
@@ -1105,6 +1152,23 @@ impl ApplicationRuntime {
                 in_flight_athletes: graph.writes.in_flight().into_iter().collect(),
                 finished_writes: graph.writes.finished_writes(),
                 calendar: graph.slots.calendar.get().map(CalendarHolder::snapshot),
+                dashboard: dashboard.and_then(DashboardHolder::snapshot),
+                dashboard_generation: dashboard.map_or(
+                    graph.session.connection_generation(),
+                    |holder| {
+                        holder
+                            .connection_generation()
+                            .unwrap_or_else(|| graph.session.connection_generation())
+                    },
+                ),
+                dashboard_selection_epoch: dashboard.map_or(
+                    Some(graph.session.reads.selection_epoch()),
+                    |holder| {
+                        holder
+                            .selection_epoch()
+                            .or_else(|| Some(graph.session.reads.selection_epoch()))
+                    },
+                ),
                 auth,
                 athlete_names: sign_in.athlete_names,
             }
@@ -1122,6 +1186,9 @@ impl ApplicationRuntime {
                 in_flight_athletes: Vec::new(),
                 finished_writes: 0,
                 calendar: None,
+                dashboard: None,
+                dashboard_generation: 0,
+                dashboard_selection_epoch: None,
                 auth,
                 athlete_names: sign_in.athlete_names,
             }
@@ -1135,9 +1202,10 @@ fn local_device_date(at: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDate {
 
 fn calendar_graph(session: Arc<AppSession>) -> CalendarGraph {
     let calendar = Arc::new(CalendarHolder::from_session(Arc::clone(&session)));
+    let dashboard = DashboardHolder::from_session(Arc::clone(&session));
     SessionGraph::new(session).with_typed_slots(CalendarGraphSlots {
         calendar: ServiceSlot::registered(calendar),
-        ..Default::default()
+        dashboard: ServiceSlot::registered(dashboard),
     })
 }
 
@@ -1262,6 +1330,9 @@ mod tests {
                 "inFlightAthletes": [],
                 "finishedWrites": 0,
                 "calendar": null,
+                "dashboard": null,
+                "dashboardGeneration": 0,
+                "dashboardSelectionEpoch": null,
                 "auth": {
                     "starting": true,
                     "saving": false,
@@ -1297,6 +1368,17 @@ mod tests {
             assert!(serde_json::to_string(&snapshot)
                 .expect("serialize snapshot")
                 .contains("auth"));
+        });
+    }
+
+    #[test]
+    fn disconnected_dashboard_refresh_fails_closed() {
+        tauri::async_runtime::block_on(async {
+            let error = ApplicationRuntime::disconnected()
+                .dashboard_refresh()
+                .await
+                .expect_err("disconnected Dashboard");
+            assert_eq!("UNAVAILABLE", error.code);
         });
     }
 

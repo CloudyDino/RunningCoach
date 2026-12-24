@@ -19,6 +19,7 @@
     "allow-calendar-select-entry",
     "allow-calendar-prepare-edit",
     "allow-calendar-choose-method",
+    "allow-dashboard-refresh",
     "allow-recover",
     "allow-availability-open-span-editor",
     "allow-availability-save-span",

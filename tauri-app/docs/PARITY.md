@@ -189,3 +189,13 @@ injury marker, record-aware merge, method-hint non-write and stale fresh-recheck
 Kotlin behavioral source remains `38fc347a`; the live fixtures are synthetic and contain no
 Kotlin storage bytes. A compact Kotlin Dashboard/analysis read exporter remains owed by slice 02
 when the full projection parity is implemented.
+
+## 2026-12-24 — Slice 02 C Dashboard projections
+
+Batch C adds synthetic golden assertions for the versioned Dashboard DTO (canonical elapsed/moving
+time, future Form, classified kind, applied-plan provenance and nested repeat steps), plus a
+real-adapter projection test and the `dashboard-read` browser flow on both app targets. The
+historical week split deliberately carries an unknown state before paired plan/event coverage
+instead of manufacturing a classification. The compact Kotlin Dashboard/read exporter described
+by the slice remains unimplemented, so this batch does not claim numeric Kotlin differential
+parity beyond the existing ported domain cases.

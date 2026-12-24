@@ -930,3 +930,26 @@ the pending OAuth callback without replacing the working session.
 - Twenty-one synthetic contract tests are added: 8 analysis/fingerprint/read-window cases and 13
   summary/stale/retention cases. No consumer write tests, public command, Svelte state or fixture
   retirement is included in this batch.
+
+### App/UI — Dashboard live projections batch C (slice 02, 2026-12-24)
+
+- `DashboardHolder` now owns the staged native/Wasm Dashboard publication: captured athlete scope,
+  live history/wellness/plan/calendar reads, effective owner Form, readiness and fitness views,
+  season/week/pace projections, and B's `SuggestionsSummaryPublisher` as the only writable-count
+  source. Same-athlete and partial failures retain explicit read state; fatal first loads and stale
+  athlete generations cannot publish as success.
+- `DashboardStateV1` is the versioned bridge DTO for both targets. It keeps nullable canonical
+  metres/seconds and timestamps, applied/available plan distinctions, split-coverage knowledge,
+  readiness trends, workout kind and structured repeat steps, nullable pace context, and plotted
+  versus displayed Form separate. Desktop and Wasm register only the internal refresh command and
+  snapshot listener through 00's existing graph/ACL.
+- `Dashboard.svelte` consumes that state through the optional `ScreenBridges.dashboard`
+  contribution. Its chart uses an explicit unclassified treatment before plan/event pairing is
+  available, planned totals include only applied-plan entries, the workout profile uses the wire
+  steps, and the B summary count updates the Svelte sidebar badge. The production route remains
+  withheld from `availableTabs` until authenticated 01 A1–A3 integration is merged; the fixture
+  entry remains the screenshot evidence path.
+- The C-focused Rust and adapter gates add 17 Dashboard projection tests (plus the B analysis
+  contracts already committed), a real-Dashboard adapter unit case and eight browser flow
+  executions over the desktop/web target matrix. The compact Kotlin Dashboard parity exporter is
+  still an explicit 02 parity follow-up; no Kotlin storage bytes or generated corpus are claimed.
