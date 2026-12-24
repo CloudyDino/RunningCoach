@@ -3,12 +3,15 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::model::parse_form;
-use crate::{FakeIntervalsUpstream, TestProfile, UpstreamRequest, UpstreamResponse, UpstreamState};
+use crate::{
+    FakeIntervalsUpstream, TestProfile, UpstreamOptions, UpstreamRequest, UpstreamResponse,
+    UpstreamState,
+};
 
 /// A loopback-only HTTP adapter around [`FakeIntervalsUpstream`].
 ///
@@ -18,32 +21,56 @@ pub struct LoopbackUpstream {
     origin: String,
     upstream: FakeIntervalsUpstream,
     stop: Arc<AtomicBool>,
+    cancelled: Arc<AtomicBool>,
+    workers: Arc<Mutex<Vec<JoinHandle<()>>>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl LoopbackUpstream {
     pub fn start() -> Self {
-        Self::start_with_state(crate::SyntheticIntervals::state())
+        Self::start_with_options(UpstreamOptions::default())
+    }
+
+    pub fn start_with_options(options: UpstreamOptions) -> Self {
+        Self::start_with_state_and_options(crate::SyntheticIntervals::state(), options)
     }
 
     pub fn start_with_state(state: UpstreamState) -> Self {
+        Self::start_with_state_and_options(state, UpstreamOptions::default())
+    }
+
+    pub fn start_with_state_and_options(state: UpstreamState, options: UpstreamOptions) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("loopback test server can bind");
         listener
             .set_nonblocking(true)
             .expect("loopback test server can be nonblocking");
         let address = listener.local_addr().expect("listener has a local address");
-        let upstream = FakeIntervalsUpstream::from_state(state);
+        let upstream = FakeIntervalsUpstream::from_state_with_options(state, options);
         let served = upstream.clone();
         let stop = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let workers = Arc::new(Mutex::new(Vec::new()));
         let thread_stop = Arc::clone(&stop);
+        let thread_cancelled = Arc::clone(&cancelled);
+        let thread_workers = Arc::clone(&workers);
         let thread = thread::Builder::new()
             .name("test-upstream".to_string())
-            .spawn(move || serve_loop(listener, served, thread_stop))
+            .spawn(move || {
+                serve_loop(
+                    listener,
+                    served,
+                    thread_stop,
+                    thread_cancelled,
+                    thread_workers,
+                )
+            })
             .expect("loopback test server thread starts");
         Self {
             origin: format!("http://{}", address),
             upstream,
             stop,
+            cancelled,
+            workers,
             thread: Some(thread),
         }
     }
@@ -75,6 +102,7 @@ impl LoopbackUpstream {
 
 impl Drop for LoopbackUpstream {
     fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
         self.stop.store(true, Ordering::Release);
         if let Ok(mut wake) = TcpStream::connect(self.address()) {
             let _ =
@@ -83,27 +111,36 @@ impl Drop for LoopbackUpstream {
         if let Some(thread) = self.thread.take() {
             thread.join().expect("loopback test server stops cleanly");
         }
+        let workers =
+            std::mem::take(&mut *self.workers.lock().unwrap_or_else(PoisonError::into_inner));
+        for worker in workers {
+            worker
+                .join()
+                .expect("loopback request worker stops cleanly");
+        }
     }
 }
 
-fn serve_loop(listener: TcpListener, upstream: FakeIntervalsUpstream, stop: Arc<AtomicBool>) {
+fn serve_loop(
+    listener: TcpListener,
+    upstream: FakeIntervalsUpstream,
+    stop: Arc<AtomicBool>,
+    cancelled: Arc<AtomicBool>,
+    workers: Arc<Mutex<Vec<JoinHandle<()>>>>,
+) {
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
-            Ok((mut stream, _)) => {
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .expect("stream read timeout");
-                let (response, origin) = match read_request(&mut stream) {
-                    Ok(request) => {
-                        let origin = loopback_origin(&request).map(str::to_string);
-                        (upstream.handle(request), origin)
-                    }
-                    Err(status) => (UpstreamResponse::error(status), None),
-                };
-                if let Err(error) = write_response(&mut stream, response, origin.as_deref()) {
-                    let _ = stream.shutdown(Shutdown::Both);
-                    eprintln!("loopback response failed: {error}");
-                }
+            Ok((stream, _)) => {
+                let upstream = upstream.clone();
+                let cancelled = Arc::clone(&cancelled);
+                let worker = thread::Builder::new()
+                    .name("test-upstream-request".to_string())
+                    .spawn(move || serve_connection(stream, upstream, cancelled))
+                    .expect("loopback request worker starts");
+                workers
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(worker);
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(2));
@@ -111,6 +148,40 @@ fn serve_loop(listener: TcpListener, upstream: FakeIntervalsUpstream, stop: Arc<
             Err(_) if stop.load(Ordering::Acquire) => break,
             Err(error) => panic!("loopback accept failed: {error}"),
         }
+    }
+}
+
+fn serve_connection(
+    mut stream: TcpStream,
+    upstream: FakeIntervalsUpstream,
+    cancelled: Arc<AtomicBool>,
+) {
+    stream
+        .set_nonblocking(false)
+        .expect("accepted stream can be blocking");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("stream read timeout");
+    let (response, origin) = match read_request(&mut stream) {
+        Ok(request) => {
+            let origin = loopback_origin(&request).map(str::to_string);
+            match upstream.handle_with_timeout_and_cancel(
+                request,
+                Duration::from_secs(5),
+                cancelled,
+            ) {
+                Ok(response) => (response, origin),
+                Err(_) => {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    return;
+                }
+            }
+        }
+        Err(status) => (UpstreamResponse::error(status), None),
+    };
+    if let Err(error) = write_response(&mut stream, response, origin.as_deref()) {
+        let _ = stream.shutdown(Shutdown::Both);
+        eprintln!("loopback response failed: {error}");
     }
 }
 
@@ -249,6 +320,8 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Faults;
+    use serde_json::Value;
 
     #[test]
     fn loopback_server_has_a_test_profile_with_deterministic_date() {
@@ -280,5 +353,62 @@ mod tests {
             "{response}"
         );
         assert!(response.contains("Access-Control-Allow-Headers: authorization,content-type\r\n"));
+    }
+
+    #[test]
+    fn loopback_server_accepts_optioned_fake_behavior() {
+        let server = LoopbackUpstream::start_with_options(
+            UpstreamOptions::default().leaking_other_folder_workouts(),
+        );
+        let credential = crate::SyntheticIntervals::api_key_credential();
+        let request = UpstreamRequest {
+            method: "GET".to_string(),
+            path: format!(
+                "{}/athlete/{}/workouts",
+                crate::API_PREFIX,
+                crate::SyntheticIntervals::COACH
+            ),
+            query: BTreeMap::from([(
+                "folderId".to_string(),
+                crate::SyntheticIntervals::PLAN_FOLDER.to_string(),
+            )]),
+            headers: BTreeMap::from([("Authorization".to_string(), credential.authorization())]),
+            body: String::new(),
+        };
+        let response = server.fake().handle(request).unwrap();
+        let workouts = serde_json::from_str::<Vec<Value>>(&response.body).unwrap();
+        assert_eq!(6, workouts.len());
+    }
+
+    #[test]
+    fn dropping_server_cancels_and_joins_hanging_request_workers() {
+        let server = LoopbackUpstream::start();
+        server.fake().script(
+            Some("GET"),
+            &format!("/athlete/{}", crate::SyntheticIntervals::RUNNER),
+            0,
+            1,
+            Faults::hang(),
+        );
+        let mut stream = TcpStream::connect(server.address()).unwrap();
+        stream
+            .write_all(
+                format!(
+                    "GET {}/athlete/{} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                    crate::API_PREFIX,
+                    crate::SyntheticIntervals::RUNNER
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        thread::sleep(Duration::from_millis(20));
+
+        let started = std::time::Instant::now();
+        drop(server);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "hanging worker delayed server shutdown"
+        );
+        let _ = stream.shutdown(Shutdown::Both);
     }
 }

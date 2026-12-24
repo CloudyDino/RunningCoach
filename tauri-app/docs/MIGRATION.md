@@ -328,6 +328,36 @@ OAuth coach-app refusal, authorize/approve redirect, successful S256 exchange, o
 revocation. Nine support-crate tests plus three end-to-end data tests were added; the F5b full fake
 state and fault injection remain pending.
 
+### Test upstream — full state and fault scripts (slice 00 F5b, 2026-12-23)
+
+F5b extends that same `crates/test-upstream` state machine; it does not add another fake. The
+deterministic synthetic owner now includes activities and interval details, raw wellness, calendar
+events, owner folders and workouts, applied-plan materialization, and all matching mutable endpoints.
+Partial PUTs preserve omitted fields, explicit JSON `null` clears nullable values, full folder
+documents retain unknown fields (including raw `null` values), and training-plan application creates
+linked workout events when enabled by `UpstreamOptions`.
+
+`FakeIntervalsUpstream` exposes request and landed-write accounting separately, external `edit`
+seams, unknown-write-field reporting, overlap pairs and ordered `ScriptRule`s. `Faults` supplies
+status/429/HTML responses, transport failure, delay/pause/hang, land-then-fail/HTML/disconnect,
+landed or non-landed unreadable bodies, drop-with-rollback, external edits before or after, and
+response-only JSON rewrites. Successful `/oauth/approve`, token exchange and revoke each remain a
+landed write, so the existing end-to-end OAuth count stays at three.
+
+The loopback adapter is option-aware, binds only to `127.0.0.1`, tracks and joins request workers,
+cancels hanging faults during shutdown, bounds handler execution and explicitly restores blocking
+mode on accepted sockets before applying its read deadline. Every HTTP response retains
+`Connection: close`. `LoopbackUpstream` now accepts `UpstreamOptions` or an exact synthetic state
+plus options without introducing a production URL override.
+
+The real `IntervalsClient` plus F1 `NativeTransport` covers every F5b endpoint group and the
+state/fault-visible write paths: paging and interval chunks, raw wellness, event overlap and writes,
+library and settings writes, apply/delete behavior, retryable statuses, landed-but-lost or malformed
+responses, disconnects, dropped writes, external edits, and the uncertain full-folder non-replay.
+The support crate grows from 9 to 35 tests; the native transport integration binary grows from 3 to
+6 tests. The integration binary passes 200 parallel loops and 50 single-thread loops with no
+failures.
+
 ### Browser storage — safety status and pending reads (slice 00 F6a, 2026-12-23)
 
 The F6a foundation is browser-only and lives in `crates/wasm-core/src/browser_store.rs`:
@@ -356,11 +386,11 @@ updates. Node Wasm tests remain available without the browser feature.
 | Crate | Tests |
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
-| `crates/data` | 122 unit by default; 135 with `desktop-store` + `secret-store`; 9 additional `native-transport` unit tests when enabled; 11 integration (3 need `native-transport`) |
+| `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 15 with `native-transport` (6 need it) |
 | `crates/app` | 74 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
 | `apps/desktop` | 3 |
 | `crates/wasm-core` | 1 native; 4 Node Wasm; 11 with `browser-tests` in a real browser |
-| `crates/test-upstream` | 9 native-only |
+| `crates/test-upstream` | 35 native-only |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
