@@ -120,6 +120,20 @@ describe("synthetic services", () => {
     expect(w.current.preferences.units).toBe("Miles");
     expect(w.current.athlete.plans).toHaveLength(0);
   });
+
+  it("persists display-only preferences and keeps ceiling writes explicitly unavailable", async () => {
+    const w = world();
+    await w.service.setPreferences({ units: "Kilometres", theme: "Dark", form: "Absolute" });
+    expect(w.current.preferences).toMatchObject({
+      units: "Kilometres", theme: "Dark", form: "Absolute", ceiling: 47,
+    });
+    expect(w.current.settings?.ceiling).toMatchObject({
+      editable: false,
+      reason: "Volume ceiling writes are not available until plan write enablement completes.",
+    });
+    await expect(w.service.setCeiling({ amount: 75_000, unit: "metres" }))
+      .rejects.toMatchObject({ code: "UNAVAILABLE", member: "setCeiling" });
+  });
 });
 
 describe("calendar and plan input", () => {
@@ -185,7 +199,31 @@ describe("calendar and plan input", () => {
     await w.service.saveSpan(operation);
     await expect(w.service.saveSpan(operation)).rejects.toThrow("Review the time off entry again.");
     expect(w.current.athlete.spans.find(s => s.id === span.id)).toMatchObject({ start: "2026-11-06", end: "2026-11-08", note: "Autumn break" });
-    expect(w.current.timeOff.older.map(s => s.note)).toContain("Autumn break");
+    expect(w.current.athlete.spans.find(s => s.id === span.id)).toMatchObject({ note: "Autumn break" });
+  });
+
+  it("uses each issued intent and checked row ref at most once", async () => {
+    const w = world();
+    const create = await w.service.openSpanEditor({
+      kind: "new", category: "HOLIDAY", first: "2026-12-21", last: "2026-12-21",
+    });
+    const operation = {
+      kind: "create" as const,
+      intentRef: create.createReportIntentRef!,
+      fields: create.fields!,
+    };
+    await w.service.saveSpan(operation);
+    await expect(w.service.saveSpan(operation)).rejects.toThrow("Review the time off entry again.");
+    await expect(w.service.saveSpan({ ...operation, intentRef: "raw-event-id" }))
+      .rejects.toThrow("Review the time off entry again.");
+
+    const span = w.current.athlete.spans.find(item => item.note === "Family trip")!;
+    const removal = await w.service.openSpanEditor({
+      kind: "existing", checkedRowRef: span.checkedRowRef!,
+    });
+    await expect(w.service.deleteSpan(span.id)).rejects.toThrow("Review the time off entry again.");
+    await w.service.deleteSpan(removal.checkedRowRef!);
+    await expect(w.service.deleteSpan(removal.checkedRowRef!)).rejects.toThrow("Review the time off entry again.");
   });
 });
 

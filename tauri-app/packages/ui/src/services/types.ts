@@ -10,6 +10,13 @@ export type FormDisplay = "Follow intervals.icu" | "Percent of fitness" | "Absol
 export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "pending" | "locked" | "no-plan"
   | "calendar-loading" | "calendar-notice";
 export interface Preferences { units: Units; theme: Theme; form: FormDisplay; ceiling: number }
+export interface DisplayPreferencePatch { units?: Units; theme?: Theme; form?: FormDisplay }
+export interface CeilingEdit { amount: number | null; unit: "metres" | "seconds" }
+export interface SettingsSnapshot {
+  display: { units: Units; theme: Theme; formDisplay: FormDisplay };
+  effectiveForm: { percent: boolean | null; source: "owner-profile" | "missing" | "error" };
+  ceiling: { amountMeters: number | null; amountSeconds: number | null; editable: false; reason: string };
+}
 export interface Athlete { id: string; name: string }
 export interface Connection { method: "OAuth" | "API key"; ownerId: string; remember: boolean }
 export interface AuthState {
@@ -148,8 +155,47 @@ export type SpanWriteResult =
   | { kind: "notWritable" | "refused"; reason: string }
   | { kind: "failed"; message: string }
   | { kind: "busy" };
-/** Kotlin TimeOffState: current and upcoming spans, then older ones, newest first. */
-export interface TimeOffState { current: Span[]; older: Span[] }
+export type TimeOffRecovery =
+  | { kind: "none" }
+  | { kind: "pending" | "confirmedMissing"; pendingId: string; allowed: ("checkAgain" | "release")[] }
+  | { kind: "stale"; message: string }
+  | { kind: "removed" };
+export type TimeOffInjuryReport =
+  | { kind: "none" }
+  | { kind: "active" }
+  | { kind: "resolved"; resolvedOn: Day };
+export interface TimeOffSpan {
+  kind: string;
+  first: Day;
+  last: Day;
+  name: string;
+  note: string | null;
+  availability: string;
+  capSec: number | null;
+  canTrainSports: string[] | null;
+  injuryReport: TimeOffInjuryReport;
+}
+/** Calendar-backed Settings row. The checked ref, never a raw event ID, authorizes an edit. */
+export interface TimeOffRow {
+  checkedRowRef: string;
+  span: TimeOffSpan;
+  recovery: TimeOffRecovery;
+}
+export interface TimeOffSnapshot {
+  today: Day;
+  groups: { current: TimeOffRow[]; recent: TimeOffRow[]; older: TimeOffRow[] };
+  showOlder: boolean;
+  readError?: string;
+}
+/** Last committed TimeOffHolder snapshot beside its grouped calendar rows. */
+export interface TimeOffState {
+  today: Day | null;
+  current: TimeOffRow[];
+  recent: TimeOffRow[];
+  older: TimeOffRow[];
+  showOlder: boolean;
+  readError?: string;
+}
 
 export type EntryStatus = "Done" | "Missed" | "Planned" | "Not applied" | "Not in the plan";
 /** One chip on the calendar, as Kotlin CalendarState's day entries. */
@@ -219,6 +265,8 @@ export interface CalendarReadState {
   appliedFolderId: string | null; selectedFolderId: string | null; aligned: boolean; alignmentError: string | null;
   weeks: CalendarReadWeek[]; selection: CalendarReadSelection | null; defaultSelection: CalendarReadSelection | null;
   dismissed: boolean; loading: boolean; error: CalendarReadFailure | null; notices: CalendarReadNotice[];
+  /** Fixture-only wider span read used by Settings; production B2 emits a separate TimeOffSnapshot. */
+  timeOffSpans?: CalendarReadSpan[];
   revision: number; readRevision: CalendarReadRevision;
 }
 /** Kotlin CalendarState: the month shown, the plan folder picked, its weeks and the selected entry. */
@@ -336,6 +384,7 @@ export interface AthleteState {
 }
 export interface AppState {
   connection: Connection | null; athletes: Athlete[]; athleteId: string; preferences: Preferences;
+  settings?: SettingsSnapshot;
   auth: AuthState;
   /** Tabs with real state in the current migration build; omitted means the fixture has the full shell. */
   availableTabs?: Tab[];
@@ -374,7 +423,8 @@ export interface Services {
   lookupAthlete(id: string): Promise<Athlete>;
   addAthlete(athlete: Athlete): Promise<void>;
   removeAthlete(id: string): Promise<void>;
-  setPreferences(patch: Partial<Preferences>): Promise<void>;
+  setPreferences(patch: DisplayPreferencePatch): Promise<void>;
+  setCeiling(edit: CeilingEdit): Promise<void>;
 
   showMonth(month: Day): Promise<void>;
   selectFolder(id: string): Promise<void>;

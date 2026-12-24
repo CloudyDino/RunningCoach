@@ -220,3 +220,31 @@ real Wasm `finish_oauth`; it scrubs provider callback fields before validation a
 mount any UI if the core cannot load. Remember is persisted immediately through the real
 01 bridge, including while signed out. The fixture sign-in rows are still test-only, while
 athlete management and summaries remain future 01 work.
+
+## 2026-12-24 — Slice 07 B1: real Settings display intent
+
+Production desktop and web adapters now own the 07 `setPreferences` member through a typed
+Settings bridge. `DisplayPreferencePatch` contains only units, theme and the Form display override;
+the settings holder persists through `PreferencesServices`' display resource, derives effective
+Form from the connected owner profile, and returns validated ceiling fields for presentation.
+
+The new 07-owned `setCeiling` member and both platform command/export names are present, but remain
+explicitly `UNAVAILABLE` until 03 batch 3 delegates it to the ceiling writer. `Settings.svelte`
+keeps the Save ceiling control disabled with that reason and does not route the value through
+display persistence. Account, athlete and logout controls remain 01-owned and fixture mutation
+support for them is unchanged. `flows/settings.spec.ts` pins display-only saves, the disabled
+ceiling route and retained account composition.
+
+## 2026-12-24 — Slice 07 B2: shared time-off policy
+
+The Settings list no longer uses the generic `projections.ts` time-off bucket. Its fixture path
+projects deduplicated Calendar read spans into checked rows, groups them as current, past 90 days
+and older, and carries row-level pending recovery from exact pending IDs. Legacy injury-tag text is
+not interpreted as report ownership.
+
+`SpanForm.svelte`, Settings deletion and Suggestions resolution now share `spanEditor.ts`:
+opening always begins at 05's ticket issuer, while save/delete/resolve are produced only from that
+ticket's intent or checked row ref. The holder preserves untouched cap seconds and custom names,
+while touched caps use whole minutes from 1 to 600. 05 still owns all writes and production
+availability routes remain `UNAVAILABLE`; fixture calls are evidence-only. The synthetic Settings
+“Add away period” action is removed, leaving Calendar as the normal entry point.

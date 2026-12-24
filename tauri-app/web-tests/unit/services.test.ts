@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  AdapterServices, type CalendarBridge, type PlanReadBridge, type SessionBridge, type SessionSnapshotV1, UnavailableError,
+  AdapterServices, type CalendarBridge, type PlanReadBridge, type SessionBridge, type SessionSnapshotV1,
+  type SettingsBridge, UnavailableError,
 } from "../../packages/ui/src/services/adapter";
+import { fixtureTimeOffSnapshot } from "../../packages/ui/src/services/timeOff";
+import {
+  openSpanEditorPolicy, validateSpanResolve, validateSpanSave,
+} from "../../packages/ui/src/services/spanEditor";
 import type {
-  AppEvent as EventType, AppState as StateType, GeneratorState, PlanDraft,
+  AppEvent as EventType, AppState as StateType, CalendarReadState, GeneratorState, PlanDraft, SettingsSnapshot,
 } from "../../packages/ui/src/services/types";
 
 const state = (name = "state") => ({ marker: name } as unknown as StateType);
@@ -113,6 +118,85 @@ describe("Services adapter", () => {
     });
   });
 
+  it("projects checked calendar rows into older groups without making legacy markers resolve-eligible", () => {
+    const legacy = {
+      key: "span:legacy", eventId: "8001", day: "2026-12-01", first: "2026-12-01", last: "2026-12-06",
+      kind: "SICK", name: "Legacy ordinary span", note: "synthetic legacy",
+      availability: "UNAVAILABLE", capSec: null, label: "Sick", title: "Legacy ordinary span",
+      dates: "2026-12-01 – 2026-12-06", canTrainSports: null,
+      externalId: "runningcoach:injury:v1:active:legacy-a",
+      injuryReport: false, injuryResolvedOn: null, starts: true, ends: true, showsLabel: true,
+    };
+    const older = {
+      ...legacy, key: "span:older", eventId: "8002", first: "2026-08-01", last: "2026-08-02",
+      externalId: null, name: "Older holiday", kind: "HOLIDAY", injuryReport: false,
+    };
+    const read = {
+      today: "2026-12-21", month: "2026-12-01", error: null,
+      weeks: [{ days: [{ spans: [legacy, older] }] }],
+    } as unknown as CalendarReadState;
+    const projected = fixtureTimeOffSnapshot(read, [
+      { id: "8001", checkedRowRef: "checked-legacy" },
+      { id: "8002", checkedRowRef: "checked-older" },
+    ], [], "2026-12-21");
+
+    expect(projected.groups.recent.map(row => row.checkedRowRef)).toEqual(["checked-legacy"]);
+    expect(projected.groups.older.map(row => row.checkedRowRef)).toEqual(["checked-older"]);
+    expect(projected.groups.recent[0].span.injuryReport).toEqual({ kind: "none" });
+    expect(JSON.stringify(projected)).not.toContain("8001");
+    expect(JSON.stringify(projected)).not.toContain("runningcoach:injury");
+  });
+
+  it("validates span saves through the one ticket and preserves an untouched cap precisely", () => {
+    const editor = openSpanEditorPolicy({
+      ticketRef: "ticket-ref",
+      fields: {
+        category: "HOLIDAY", first: "2026-08-01", last: "2026-08-02",
+        availability: "LIMITED", capSec: 2701, name: "Custom name", note: "Keep me",
+      },
+      allowedActions: ["edit", "delete", "resolve"],
+      createReportIntentRef: null,
+      checkedRowRef: "checked-ref",
+      refusal: null,
+    });
+    expect(validateSpanSave(editor, editor.draft, "edit")).toMatchObject({
+      kind: "edit",
+      checkedRowRef: "checked-ref",
+      fields: { capSec: 2701, name: "Custom name" },
+    });
+    expect(() => validateSpanSave(editor, { ...editor.draft, minutes: "1.5", minutesTouched: true }, "edit"))
+      .toThrow("whole minutes");
+    const withoutCap = validateSpanSave(editor, {
+      ...editor.draft, minutes: "", minutesTouched: true,
+    }, "edit");
+    expect(withoutCap.kind).toBe("edit");
+    expect("capSec" in withoutCap.fields).toBe(false);
+    expect(() => validateSpanSave(editor, editor.draft, "create")).toThrow("not available");
+    expect(validateSpanSave(editor, {
+      ...editor.draft, category: "SICK", name: "Holiday",
+    }, "edit")).toMatchObject({ fields: { category: "SICK", name: "Sick" } });
+    expect(validateSpanSave(editor, {
+      ...editor.draft, category: "SICK", name: "Conference",
+    }, "edit")).toMatchObject({ fields: { category: "SICK", name: "Conference" } });
+
+    const create = openSpanEditorPolicy({
+      ticketRef: "create-ticket",
+      fields: {
+        category: "INJURED", first: "2026-12-21", last: "2026-12-21",
+        availability: "NORMAL", name: "Injury",
+      },
+      allowedActions: ["create", "report"],
+      createReportIntentRef: "intent-ref",
+      checkedRowRef: null,
+      refusal: null,
+    });
+    expect(validateSpanSave(create, create.draft, "report")).toMatchObject({
+      kind: "report", intentRef: "intent-ref",
+    });
+    expect(() => validateSpanResolve(editor, "2026-08-03", "2026-08-02"))
+      .toThrow("after the athlete");
+  });
+
   it("routes Calendar intents and refresh through the 04 bridge", async () => {
     const current = vi.fn(async () => {});
     const calendarSnapshot = { schemaVersion: 1, revision: 7, marker: "calendar" } as never;
@@ -149,6 +233,51 @@ describe("Services adapter", () => {
     });
   });
 
+  it("routes display patches and ceiling edits through the Settings bridge", async () => {
+    const current = {
+      marker: "original",
+      preferences: { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 47 },
+    } as unknown as StateType;
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => ({ generation: 1, revision: 1, state: current }),
+      recover: async () => {},
+    };
+    const changed: SettingsSnapshot = {
+      display: { units: "Kilometres", theme: "Dark", formDisplay: "Absolute" },
+      effectiveForm: { percent: false, source: "owner-profile" },
+      ceiling: {
+        amountMeters: 75_000,
+        amountSeconds: null,
+        editable: false,
+        reason: "Volume ceiling writes are not available until plan write enablement completes.",
+      },
+    };
+    const settings: SettingsBridge = {
+      refresh: vi.fn(async () => changed),
+      setPreferences: vi.fn(async () => changed),
+      setCeiling: vi.fn(async () => changed),
+    };
+    const services = new AdapterServices(bridge, [], { settings });
+    const states: StateType[] = [];
+    services.subscribe(event => { if (event.type === "state") states.push(event.state); });
+    await viWaitFor(() => expect(states).toHaveLength(1));
+
+    await services.refresh();
+    await services.setPreferences({ units: "Kilometres", theme: "Dark", form: "Absolute" });
+    await services.setCeiling({ amount: 75_000, unit: "metres" });
+
+    expect(settings.refresh).toHaveBeenCalledTimes(1);
+    expect(settings.setPreferences).toHaveBeenCalledWith({
+      units: "Kilometres", theme: "Dark", form: "Absolute",
+    });
+    expect(settings.setCeiling).toHaveBeenCalledWith({ amount: 75_000, unit: "metres" });
+    expect(states.at(-1)).toMatchObject({
+      settings: changed,
+      preferences: { units: "Kilometres", theme: "Dark", form: "Absolute" },
+    });
+  });
+
   it("scrubs bridge failures and validates exact recovery IDs and attestations", async () => {
     const secret = "https://intervals.icu?token=secret";
     const bridge: SessionBridge = {
@@ -161,7 +290,9 @@ describe("Services adapter", () => {
     await expect(services.recover({ pendingId: "exact", action: "release" })).rejects.toThrow("Confirm");
     const failure = await services.recover({ pendingId: "exact", action: "check" }).catch(error => error);
     expect(failure.message).not.toContain(secret);
-    await expect(services.setPreferences({ ceiling: 1 })).rejects.toBeInstanceOf(UnavailableError);
+    await expect(services.setPreferences({ theme: "Dark" })).rejects.toBeInstanceOf(UnavailableError);
+    await expect(services.setCeiling({ amount: 80_000, unit: "metres" }))
+      .rejects.toBeInstanceOf(UnavailableError);
   });
 
   it("routes an injected plan read edit and republishes the holder state", async () => {

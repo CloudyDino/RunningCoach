@@ -22,4 +22,7 @@ pub const COMMANDS: &[&str] = &[
     "auth_oauth_cancel",
     "auth_logout",
     "auth_replace_key",
+    "settings_snapshot",
+    "settings_set_preferences",
+    "settings_set_ceiling",
 ];

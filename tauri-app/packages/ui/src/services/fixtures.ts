@@ -187,6 +187,7 @@ export function makePreview(request: PlanRequest, spans: Span[]): PlanPreview {
 export function fixtureAthlete(index: number, empty: boolean, noPlan: boolean): AthleteState {
   if (empty) return { runs: [], spans: [], workouts: [], plans: [], appliedPlanId: null, suggestions: [], threshold: 0, recovery: [] };
   const spans: Span[] = [
+    { id: "summer-trip", start: "2026-08-06", end: "2026-08-08", kind: "Away", note: "Summer trip", cap: 0, availability: "Unavailable" },
     { id: "older-trip", start: "2026-11-06", end: "2026-11-08", kind: "Away", note: "Autumn trip", cap: 0, availability: "Unavailable" },
     { id: "trip", start: "2026-12-12", end: "2026-12-15", kind: "Holiday", note: "Family trip", cap: 0, availability: "Unavailable",
       description: "Visiting family; no running" },

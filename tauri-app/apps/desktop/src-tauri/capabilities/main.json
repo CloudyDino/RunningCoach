@@ -27,6 +27,9 @@
     "allow-auth-oauth-cancel",
     "allow-auth-logout",
     "allow-auth-replace-key",
+    "allow-settings-snapshot",
+    "allow-settings-set-preferences",
+    "allow-settings-set-ceiling",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

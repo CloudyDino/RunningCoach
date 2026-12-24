@@ -43,6 +43,7 @@ export const ownership = {
   applyAway: "06",
   setThreshold: "06",
   setPreferences: "07",
+  setCeiling: "07",
 } as const satisfies Record<keyof Services, SliceId>;
 
 export const ownerMembers = {
@@ -54,5 +55,5 @@ export const ownerMembers = {
   "04": ["showMonth", "selectFolder", "selectEntry"],
   "05": ["checkMove", "moveWorkout", "checkDelete", "deleteWorkout", "openSpanEditor", "saveSpan", "deleteSpan", "resolveSpan"],
   "06": ["setFilter", "selectSuggestionsPlan", "analyse", "reviewSuggestion", "decideSuggestion", "applyAway", "setThreshold"],
-  "07": ["setPreferences"],
+  "07": ["setPreferences", "setCeiling"],
 } as const satisfies Record<SliceId, readonly (keyof Services)[]>;

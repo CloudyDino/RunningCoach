@@ -4,8 +4,11 @@ import {
   AdapterError,
   AdapterServices,
   type CalendarBridge,
+  type CeilingEdit,
+  type DisplayPreferencePatch,
   type RecoverRequest,
   type SessionBridge,
+  type SettingsSnapshot,
   type SessionSnapshotV1,
 } from "@runningcoach/ui";
 
@@ -37,10 +40,22 @@ const calendarBridge: CalendarBridge = {
   },
 };
 
+const settingsBridge = {
+  refresh() {
+    return invoke<SettingsSnapshot>("settings_snapshot");
+  },
+  setPreferences(patch: DisplayPreferencePatch) {
+    return invoke<SettingsSnapshot>("settings_set_preferences", { patch });
+  },
+  setCeiling(edit: CeilingEdit) {
+    return invoke<SettingsSnapshot>("settings_set_ceiling", { edit });
+  },
+} satisfies NonNullable<NonNullable<ConstructorParameters<typeof AdapterServices>[2]>["settings"]>;
+
 /** Desktop-only composition of the typed F4 bridge with the unavailable later-slice routes. */
 export class TauriServices extends AdapterServices {
   constructor() {
-    super(bridge, [], { calendar: calendarBridge, auth: authBridge });
+    super(bridge, [], { calendar: calendarBridge, auth: authBridge, settings: settingsBridge });
   }
 }
 

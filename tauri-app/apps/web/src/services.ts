@@ -1,6 +1,7 @@
 import {
   AdapterError, AdapterServices, type CalendarBridge, type RecoverRequest, type SessionBridge,
-  type SessionSnapshotV1, type SpanEditorTarget, type SpanSaveOperation, type Unsubscribe,
+  type SessionSnapshotV1, type SettingsSnapshot, type SpanEditorTarget, type SpanSaveOperation, type Unsubscribe,
+  type CeilingEdit, type DisplayPreferencePatch,
 } from "@runningcoach/ui";
 import { BrowserCredentialStore } from "./browserCredentialStore";
 import { BrowserDisplay } from "./browserDisplay";
@@ -21,6 +22,9 @@ export interface WasmSession {
   session_subscribe(listener: (snapshot: SessionSnapshotV1) => void): Unsubscribe | Promise<Unsubscribe>;
   session_snapshot(): SessionSnapshotV1 | Promise<SessionSnapshotV1>;
   session_recover(request: RecoverRequest): void | Promise<void>;
+  settingsSnapshot(): SettingsSnapshot | Promise<SettingsSnapshot>;
+  settingsSetPreferences(patch: DisplayPreferencePatch): SettingsSnapshot | Promise<SettingsSnapshot>;
+  settingsSetCeiling(edit: CeilingEdit): SettingsSnapshot | Promise<SettingsSnapshot>;
   calendarRefresh(): void | Promise<void>;
   calendarShowMonth(request: { month: string }): void | Promise<void>;
   calendarSelectFolder(request: { folderId: string | null }): void | Promise<void>;
@@ -163,10 +167,26 @@ function createComposition(initializer: WasmInitializer, initialRedirect: OAuthR
     },
   };
 
+  const settingsBridge = {
+    async refresh() {
+      const module = await loadSession();
+      return module.settingsSnapshot();
+    },
+    async setPreferences(patch: DisplayPreferencePatch) {
+      const module = await loadSession();
+      return module.settingsSetPreferences(patch);
+    },
+    async setCeiling(edit: CeilingEdit) {
+      const module = await loadSession();
+      return module.settingsSetCeiling(edit);
+    },
+  };
+
   return {
     bridge,
     authBridge,
     calendarBridge,
+    settingsBridge,
     ready: async () => { await loadSession(); },
   };
 }
@@ -188,8 +208,8 @@ export class WasmServices extends AdapterServices {
     initializer: WasmInitializer = (module, port) => module.browser_configure(port),
     initialRedirect: OAuthRedirect = { type: "none" },
   ) {
-    const { bridge, authBridge, calendarBridge, ready } = createComposition(initializer, initialRedirect);
-    super(bridge, [], { calendar: calendarBridge, auth: authBridge });
+    const { bridge, authBridge, calendarBridge, settingsBridge, ready } = createComposition(initializer, initialRedirect);
+    super(bridge, [], { calendar: calendarBridge, auth: authBridge, settings: settingsBridge });
     this.readyPromise = ready;
   }
 

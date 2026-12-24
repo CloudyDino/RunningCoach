@@ -850,3 +850,40 @@ Fourteen redirect/startup unit cases were added (web unit 40 → 54), and eleven
 Playwright journeys passed 110/110 with the default four-worker command (`--repeat-each=10`;
 330 project-inapplicable cases skipped). The browser tests also prove an API-key takeover removes
 the pending OAuth callback without replacing the working session.
+
+### App — Settings display preferences and ceiling intent (slice 07 B1, 2026-12-24)
+
+- `settings_holder.rs` exposes the 07-owned display-only `DisplayPreferencePatch` and
+  `SettingsSnapshotV1`. It reads and patches only F3's display preference resource, derives Form
+  from the owner profile and the stored override, and reads the selected athlete's validated
+  ceiling fields without changing plan or account partitions.
+- Desktop and Wasm expose typed `settings_snapshot` / `settingsSnapshot` and
+  `settings_set_preferences` / `settingsSetPreferences` adapters. The adapter refreshes Settings
+  state through that narrow boundary and preserves the 01-owned account, roster and logout
+  composition.
+- `CeilingEdit` is a typed metres/seconds edit, carried by
+  `settings_set_ceiling` / `settingsSetCeiling` for the 03 batch-3 consumer. The command remains
+  fail-closed with an explicit disabled reason; neither target sends a write.
+- Added 4 app-layer unit cases, 3 UI service cases and 8 project-expanded Settings Playwright cases.
+  The focused selector passed 80/80 at ten repetitions; the complete matrix passed 130 with 28
+  skipped.
+
+### App — shared span policy and calendar-backed time off (slice 07 B2, 2026-12-24)
+
+- `span_editor_holder.rs` and the TypeScript `spanEditor.ts` consumer policy accept only 05 A
+  `SpanEditorTicket` authority. Their save/delete/resolve outputs contain the ticket's
+  create/report intent ref or checked row ref, never a raw event ID or index. Validation covers
+  category/range, the 366-day limit, 1–600 whole-minute cap edits, untouched second-precision caps,
+  default-name changes, custom-name preservation, and athlete-local resolution bounds.
+- `time_off_holder.rs` groups calendar-backed checked rows into current, recent 90 days and older,
+  keeps stable latest-first/source/report projection, and attaches exact pending IDs with Check
+  again/release recovery only. `TimeOffState` in Svelte consumes those checked Calendar rows;
+  Settings removes the second Add-away entry point, retains older expansion for edits and exposes
+  independent read errors.
+- `SpanForm.svelte` uses the shared ticket policy for Calendar, Settings and Suggestions. 05 A
+  retains every transport/journal/recovery write; production mutation routes remain unavailable.
+  The strict marker decoder's legacy-tag fixture proves `runningcoach:injury:v1:*` remains an
+  ordinary event with no report or resolve ownership.
+- Focused B2 adds 8 Rust integration cases, shared TypeScript policy/ref cases and four Settings
+  flow assertions. Calendar/Settings/Suggestions now use the same checked-ref validation boundary;
+  no production write or duplicate replay control was added.

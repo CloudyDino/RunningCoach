@@ -2612,3 +2612,41 @@ batches. Decisions:
   failure paths pass. The OAuth spec passed 110/110 at `--repeat-each=10` with four workers
   (330 project-inapplicable skips).
 
+## 2026-12-24 — Slice 07 B1: display preferences and deferred ceiling writes
+
+- **Settings patches are display-only by contract.** `DisplayPreferencePatch` has only units,
+  theme and the Form override. The transform reserves and writes `DisplayPrefs`, so an unrelated
+  athlete/plan/account field cannot be changed through `setPreferences`. The bridge returns a
+  holder-shaped Settings snapshot, and the target adapter emits that state without inventing a
+  read through `StubServices`.
+- **Effective Form is derived at read time.** A stored explicit percent/absolute override wins;
+  `FOLLOW_INTERVALS` follows only the connected owner's profile. Missing and failed profile
+  reads stay visible as `missing` / `error` rather than borrowing a coached athlete's flag or
+  turning a failed read into a false value.
+- **Ceiling edits fail closed before 03 batch 3.** The typed edit supports metres or seconds and
+  `null` for a clear, but `settings_set_ceiling`/`settingsSetCeiling` always return `UNAVAILABLE`
+  in B1 with an explicit reason. The selected athlete's validated local ceiling fields remain
+  readable in the Settings snapshot.
+- **The UI keeps a fixture-only legacy ceiling.** `Preferences.ceiling` remains for unrelated
+  fixture flows because those are not the production Settings authority; production adapter state
+  carries the B1 `SettingsSnapshot.ceiling` fields. When 03 batch 3 enables writes, the fixture
+  compatibility field can be removed as part of its owning inventory change.
+
+## 2026-12-24 — Slice 07 B2: checked shared span policy
+
+- **Ticket authority remains 05-owned end to end.** The shared Rust and TypeScript holder policy
+  accepts `SpanEditorTicket` and emits only `SpanSaveOperation` plus checked row refs. It exposes
+  no constructor from an event ID or row index. Settings, Calendar and Suggestions all call the
+  same opening and validation path.
+- **Time off is projected from Calendar rows, not local Away/injury records.** The checked-row
+  list deduplicates read spans and groups by athlete-local `today`: ending today or later is
+  current, the inclusive 90-day boundary is recent, and earlier rows are older. Strict 05 marker
+  decoding is consumed as row state; legacy `runningcoach:injury:v1:*` remains ordinary.
+- **Recovery is row-scoped and read-only.** A pending row carries its exact pending ID and exposes
+  only Check again and attested release. There is no send-again action, automatic retry or local
+  recreation of an uncertain span. A removed row and a stale changed row remain explicit states.
+- **The B2 policy is write-free.** It prepares and validates 05 DTOs but does not call
+  `IntervalsClient`, begin an intent, reserve resources or register a write/recovery route. This
+  lets Calendar and Suggestions consume the same policy while 05 continues to own and keep the
+  production write gate disabled.
+

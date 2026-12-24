@@ -16,6 +16,9 @@ use runningcoach_app::calendar_holder::{
 use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1};
 use runningcoach_app::connected_session::ConnectedSession;
 use runningcoach_app::session_graph::{SessionGraph, SessionGraphSlots};
+use runningcoach_app::settings_holder::{
+    self, CeilingEdit, DisplayPreferencePatch, SettingsCommandErrorV1,
+};
 use runningcoach_app::write_coordinator::WriteSubscription;
 use runningcoach_data::intervals_auth::ConnectionStatus;
 use runningcoach_data::maybe_send::BoxFuture;
@@ -514,6 +517,16 @@ impl SessionCore {
             .ok_or_else(CommandErrorV1::unavailable)
     }
 
+    fn settings_session(
+        &self,
+    ) -> Result<Arc<runningcoach_app::app_session::AppSession>, CommandErrorV1> {
+        self.graph
+            .borrow()
+            .as_ref()
+            .map(|graph| Arc::clone(&graph.session))
+            .ok_or_else(CommandErrorV1::unavailable)
+    }
+
     fn detach_graph(&self) {
         self.subscriptions.borrow_mut().take();
         self.graph.borrow_mut().take();
@@ -751,6 +764,49 @@ pub async fn availability_resolve_span(request: JsValue) -> Result<JsValue, JsVa
     Err(export_error(CommandErrorV1::unavailable()))
 }
 
+#[wasm_bindgen(js_name = settingsSnapshot)]
+pub async fn settings_snapshot() -> Result<JsValue, JsValue> {
+    let session = SESSION_CORE
+        .with(|core| core.settings_session())
+        .map_err(export_error)?;
+    settings_holder::read(session.as_ref())
+        .await
+        .map_err(export_settings_error)
+        .and_then(|snapshot| {
+            serde_wasm_bindgen::to_value(&snapshot)
+                .map_err(|_| export_error(CommandErrorV1::failed()))
+        })
+}
+
+#[wasm_bindgen(js_name = settingsSetPreferences)]
+pub async fn settings_set_preferences(patch: JsValue) -> Result<JsValue, JsValue> {
+    let patch: DisplayPreferencePatch = serde_wasm_bindgen::from_value(patch).map_err(|_| {
+        export_error(CommandErrorV1::invalid_input(
+            "The display preference patch is invalid.",
+        ))
+    })?;
+    let session = SESSION_CORE
+        .with(|core| core.settings_session())
+        .map_err(export_error)?;
+    settings_holder::set_preferences(session.as_ref(), patch)
+        .await
+        .map_err(export_settings_error)
+        .and_then(|snapshot| {
+            serde_wasm_bindgen::to_value(&snapshot)
+                .map_err(|_| export_error(CommandErrorV1::failed()))
+        })
+}
+
+#[wasm_bindgen(js_name = settingsSetCeiling)]
+pub async fn settings_set_ceiling(edit: JsValue) -> Result<JsValue, JsValue> {
+    let _edit: CeilingEdit = serde_wasm_bindgen::from_value(edit).map_err(|_| {
+        export_error(CommandErrorV1::invalid_input(
+            "The volume ceiling edit is invalid.",
+        ))
+    })?;
+    Err(export_settings_error(SettingsCommandErrorV1::unavailable()))
+}
+
 #[wasm_bindgen(js_name = calendarRefresh)]
 pub async fn calendar_refresh() -> Result<JsValue, JsValue> {
     let calendar = SESSION_CORE
@@ -829,6 +885,14 @@ fn encode_calendar_revision(revision: CalendarStateRevisionV1) -> Result<JsValue
 
 fn export_calendar_error(error: CalendarCommandErrorV1) -> JsValue {
     serde_wasm_bindgen::to_value(&error).unwrap_or_else(|_| JsValue::from_str(&error.message))
+}
+
+fn export_settings_error(error: SettingsCommandErrorV1) -> JsValue {
+    let error = CommandErrorV1 {
+        code: error.code,
+        message: error.message,
+    };
+    export_error(error)
 }
 
 pub(crate) fn attach_graph(graph: Rc<CalendarGraph>) {

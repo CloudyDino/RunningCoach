@@ -1,7 +1,9 @@
 import type {
-  AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, Unavailable,
-  GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
+  AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, SettingsSnapshot,
+  Unavailable, GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
+  TimeOffSnapshot,
 } from "./types";
+import { timeOffFromSnapshot } from "./timeOff";
 import type { Day } from "../dates";
 
 export interface SessionSnapshotV1 {
@@ -10,6 +12,7 @@ export interface SessionSnapshotV1 {
   revision: number;
   state?: AppState;
   calendar?: CalendarReadState | null;
+  timeOff?: TimeOffSnapshot | null;
   availability?: "disconnected" | "connected" | "unavailable";
   connectionStatus?: "disconnected" | "unknown" | "connected" | "reconnecting" | "offline";
   ownerId?: string | null;
@@ -56,12 +59,19 @@ export interface AvailabilityBridge {
   resolveSpan(checkedRowRef: string, end: string): Promise<SpanWriteResult>;
 }
 
+export interface SettingsBridge {
+  refresh(): Promise<SettingsSnapshot>;
+  setPreferences(patch: Parameters<Services["setPreferences"]>[0]): Promise<SettingsSnapshot>;
+  setCeiling(edit: Parameters<Services["setCeiling"]>[0]): Promise<SettingsSnapshot>;
+}
+
 /** Optional screen bridges a target composes in once their slice is wired; absent means unavailable. */
 export interface ScreenBridges {
   plan?: PlanReadBridge;
   calendar?: CalendarBridge;
   availability?: AvailabilityBridge;
   auth?: AuthBridge;
+  settings?: SettingsBridge;
 }
 
 export interface SessionBridge {
@@ -205,7 +215,7 @@ function appState(snapshot: SessionSnapshotV1): AppState {
     },
     suggestions: { filter: "To review", groups: [], away: [], actionable: 0, toReview: 0, history: [] },
     realign: { open: false },
-    timeOff: { current: [], older: [] },
+    timeOff: { today: null, current: [], recent: [], older: [], showOlder: false },
   };
 }
 
@@ -232,12 +242,14 @@ export class AdapterServices implements Services {
     this.calendarBridge = bridges.calendar;
     this.availability = bridges.availability;
     this.authBridge = bridges.auth;
+    this.settings = bridges.settings;
   }
 
   private readonly plan: PlanReadBridge | undefined;
   private readonly calendarBridge: CalendarBridge | undefined;
   private readonly availability: AvailabilityBridge | undefined;
   private readonly authBridge: AuthBridge | undefined;
+  private readonly settings: SettingsBridge | undefined;
 
   subscribe(listener: (event: AppEvent) => void): Unsubscribe {
     this.listeners.add(listener);
@@ -305,10 +317,13 @@ export class AdapterServices implements Services {
               : [...next.availableTabs, "Calendar" as const]
             : undefined,
           calendar: { ...next.calendar, read: snapshot.calendar },
+          timeOff: snapshot.timeOff ? timeOffFromSnapshot(snapshot.timeOff) : next.timeOff,
         }
-        : next;
-      this.latestState = state;
-      this.emit({ type: "state", state });
+        : snapshot.timeOff
+          ? { ...next, timeOff: timeOffFromSnapshot(snapshot.timeOff) }
+          : next;
+      this.latestState = this.latestSettings ? this.withSettings(state, this.latestSettings) : state;
+      this.emit({ type: "state", state: this.latestState });
       return;
     }
     if (snapshot.calendar) {
@@ -326,15 +341,46 @@ export class AdapterServices implements Services {
     this.emit({ type: "state", state: next });
   }
 
+  private latestSettings: SettingsSnapshot | undefined;
+
+  private withSettings(state: AppState, snapshot: SettingsSnapshot): AppState {
+    return {
+      ...state,
+      settings: snapshot,
+      preferences: {
+        ...state.preferences,
+        units: snapshot.display.units,
+        theme: snapshot.display.theme,
+        form: snapshot.display.formDisplay,
+      },
+    };
+  }
+
+  private acceptSettings(snapshot: SettingsSnapshot) {
+    this.latestSettings = snapshot;
+    const state = this.latestState;
+    if (!state) return;
+    const next = this.withSettings(state, snapshot);
+    this.latestState = next;
+    this.emit({ type: "state", state: next });
+  }
+
   async refresh() {
     this.emit({ type: "loading" });
     try {
       if (this.start) await this.start;
-      await Promise.all([
-        ...this.refreshContributions.map(load => load()),
-        ...(this.calendarBridge ? [this.calendarBridge.refresh()] : []),
+      const [_, settings] = await Promise.all([
+        Promise.all([
+          ...this.refreshContributions.map(load => load()),
+          ...(this.calendarBridge ? [this.calendarBridge.refresh()] : []),
+        ]),
+        this.settings ? this.settings.refresh().catch(error => {
+          if (!this.latestState?.connection && scrubError(error, "refresh").code === "UNAVAILABLE") return undefined;
+          throw error;
+        }) : Promise.resolve(undefined),
       ]);
       this.accept(await this.bridge.snapshot());
+      if (settings) this.acceptSettings(settings);
     } catch (error) {
       throw scrubError(error, "refresh");
     }
@@ -386,7 +432,16 @@ export class AdapterServices implements Services {
   lookupAthlete = (..._args: Parameters<Services["lookupAthlete"]>): ReturnType<Services["lookupAthlete"]> => this.unavailablePromise("lookupAthlete");
   addAthlete = (..._args: Parameters<Services["addAthlete"]>): ReturnType<Services["addAthlete"]> => this.unavailablePromise("addAthlete");
   removeAthlete = (..._args: Parameters<Services["removeAthlete"]>): ReturnType<Services["removeAthlete"]> => this.unavailablePromise("removeAthlete");
-  setPreferences = (..._args: Parameters<Services["setPreferences"]>): ReturnType<Services["setPreferences"]> => this.unavailablePromise("setPreferences");
+  setPreferences = async (...args: Parameters<Services["setPreferences"]>): ReturnType<Services["setPreferences"]> => {
+    if (!this.settings) return this.unavailablePromise("setPreferences");
+    try { this.acceptSettings(await this.settings.setPreferences(args[0])); }
+    catch (error) { throw scrubError(error, "setPreferences"); }
+  };
+  setCeiling = async (...args: Parameters<Services["setCeiling"]>): ReturnType<Services["setCeiling"]> => {
+    if (!this.settings) return this.unavailablePromise("setCeiling");
+    try { this.acceptSettings(await this.settings.setCeiling(args[0])); }
+    catch (error) { throw scrubError(error, "setCeiling"); }
+  };
   showMonth = async (month: string): Promise<void> => {
     if (!this.calendarBridge) return this.unavailablePromise("showMonth");
     try {

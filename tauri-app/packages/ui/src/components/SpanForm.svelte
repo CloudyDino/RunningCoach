@@ -1,9 +1,12 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { useToday } from "../clock";
   import { displayDate, parseDay, shortDate, weekday, weekdays } from "../dates";
   import type { Day } from "../dates";
-  import type { Availability, Services, Span, SpanFields, SpanKind } from "../services/types";
+  import {
+    openSpanEditorPolicy, validateSpanSave, type OpenSpanEditor, type SpanEditorDraft,
+  } from "../services/spanEditor";
+  import type { Availability, Services, Span, SpanKind } from "../services/types";
   import DateField from "./DateField.svelte";
   import Segmented from "./Segmented.svelte";
   let { services, first, last, span, spans = [], initialKind = "Holiday", report = false, calendar = false, close }: {
@@ -19,6 +22,7 @@
   let note = $state(untrack(() => span?.note ?? ""));
   let busy = $state(false);
   let error = $state("");
+  let editor = $state<OpenSpanEditor>();
   // A new span follows the range dragged on the calendar while it's open; an edited span keeps its own dates.
   $effect(() => {
     if (span) return;
@@ -31,6 +35,39 @@
   const kindLabels: Partial<Record<SpanKind, string>> = { Illness: "Sick", Injury: "Injured" };
   const dayMonth = (day: Day) => `${weekdays[weekday(day)]} ${shortDate(day)}`;
 
+  onMount(() => {
+    let active = true;
+    busy = true;
+    const category: "SICK" | "INJURED" | "HOLIDAY" =
+      kind === "Illness" ? "SICK" : kind === "Injury" ? "INJURED" : "HOLIDAY";
+    const from = parseDay(start);
+    const to = report ? today() : parseDay(end);
+    const target = span?.checkedRowRef
+      ? { kind: "existing" as const, checkedRowRef: span.checkedRowRef }
+      : from && to
+        ? { kind: "new" as const, category, first: from, last: to }
+        : null;
+    if (span && !span.checkedRowRef) {
+      error = "Review the time off entry again.";
+      busy = false;
+      return;
+    }
+    if (!target) {
+      error = "Choose a date.";
+      busy = false;
+      return;
+    }
+    void services.openSpanEditor(target).then(value => {
+      if (!active) return;
+      editor = openSpanEditorPolicy(value);
+    }).catch(e => {
+      if (active) error = (e as Error).message;
+    }).finally(() => {
+      if (active) busy = false;
+    });
+    return () => { active = false; };
+  });
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const from = parseDay(start);
@@ -41,27 +78,19 @@
     error = "";
     try {
       const category = kind === "Illness" ? "SICK" : kind === "Injury" ? "INJURED" : "HOLIDAY";
-      if (span && !span.checkedRowRef) throw new Error("Review the time off entry again.");
-      const ticket = await services.openSpanEditor(span?.checkedRowRef
-        ? { kind: "existing", checkedRowRef: span.checkedRowRef }
-        : { kind: "new", category, first: from, last: to });
-      if (ticket.refusal) throw new Error(ticket.refusal.reason);
-      const fields: SpanFields = {
+      const action = span ? "edit" : report ? "report" : "create";
+      if (!editor) throw new Error("Review the time off entry again.");
+      const draft: SpanEditorDraft = {
         category,
         first: from,
         last: to,
         availability: availability.toUpperCase() as "NORMAL" | "LIMITED" | "UNAVAILABLE",
-        capSec: availability === "Limited" ? Math.round((cap ?? 0) * 60) || undefined : undefined,
-        name: kind === "Illness" ? "Sick" : kind === "Injury" ? "Injury" : "Holiday",
-        note: note.trim() || undefined,
+        minutes: cap == null ? "" : String(cap),
+        minutesTouched: cap !== (editor.original.capSec == null ? undefined : editor.original.capSec / 60),
+        name: editor.original.name,
+        note,
       };
-      const result = await services.saveSpan(span?.id
-        ? { kind: "edit", checkedRowRef: ticket.checkedRowRef!, fields }
-        : {
-            kind: report ? "report" : "create",
-            intentRef: ticket.createReportIntentRef!,
-            fields,
-          });
+      const result = await services.saveSpan(validateSpanSave(editor, draft, action));
       if (!["saved", "alreadyThere"].includes(result.kind)) {
         throw new Error("message" in result ? result.message : "reason" in result ? result.reason : "The span needs another review.");
       }
@@ -107,7 +136,7 @@
     <small class="warning">Overlaps: {overlaps.map(s => `${kindLabels[s.kind] ?? s.kind}${s.note ? ` · ${s.note}` : ""}, ${calendar ? `${dayMonth(s.start)} – ${dayMonth(s.end)}` : displayDate(s.start)}`).join("; ")}</small>
   {/if}
   {#if error}<p role="alert" class="error">{error}</p>{/if}
-  <div class="row"><button class="primary" disabled={busy}>{report ? "Report" : "Save"}</button>
+  <div class="row"><button class="primary" disabled={busy || !editor}>{report ? "Report" : "Save"}</button>
     <button type="button" class="ghost" onclick={close} disabled={busy}>Cancel</button></div>
 </form>
 

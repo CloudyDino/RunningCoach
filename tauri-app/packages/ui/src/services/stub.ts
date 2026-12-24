@@ -8,7 +8,8 @@ import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestion
 import { fixtureReadiness } from "./readinessFixtures";
 import type {
   AppEvent, AppState, Athlete, AthleteState, Connection, DeleteReview, GeneratorState, MoveReview, Plan, PlanDraft, PlanReceipt,
-  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, Span, SpanInput,
+  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, SettingsSnapshot,
+  Span, SpanInput,
   SpanEditorTarget, SpanEditorTicket, SpanFields, SpanSaveOperation, SpanWriteResult, SpanWriteSnapshot,
   SuggestionFilter, SuggestionReview, RecoveryKind, Units,
 } from "./types";
@@ -84,6 +85,7 @@ export class StubServices implements Services {
   private listeners = new Set<(event: AppEvent) => void>();
   private worlds = new Map<string, World>();
   private checkedRows = new Map<string, string>();
+  private createIntents = new Set<string>();
   private state: Omit<AppState, "athlete" | "today" | "dashboard" | "calendar" | "generator" | "suggestions" | "realign" | "timeOff">;
   private nextId = 0;
   private failNext: boolean;
@@ -135,6 +137,20 @@ export class StubServices implements Services {
   }
 
   // BACKEND: AppEvents pushing each holder's state.
+  private settings(): SettingsSnapshot {
+    const { units, theme, form, ceiling } = this.state.preferences;
+    return {
+      display: { units, theme, formDisplay: form },
+      effectiveForm: { percent: this.percent, source: "owner-profile" },
+      ceiling: {
+        amountMeters: ceiling * 1609.344,
+        amountSeconds: null,
+        editable: false,
+        reason: "Volume ceiling writes are not available until plan write enablement completes.",
+      },
+    };
+  }
+
   private snapshot(): AppState {
     const world = this.current;
     const data = world.data;
@@ -143,7 +159,7 @@ export class StubServices implements Services {
       ? { ...world.preview, value: { ...world.preview.value, fitness: fitnessState(world.preview.value.fitness.points, this.percent) } }
       : world.preview;
     return clone({
-      ...this.state, athlete: data, today,
+      ...this.state, settings: this.settings(), athlete: data, today,
       dashboard: { loading: this.reading, value: dashboardState({ athlete: data, today, percent: this.percent,
         fitness: fixtureFitness(data.spans, this.index), readiness: fixtureReadiness[this.index] }) },
       calendar: calendarState(data, today, world.month, world.folder, world.selected),
@@ -278,15 +294,16 @@ export class StubServices implements Services {
   }
 
   // BACKEND: runningcoach-data preferences.
-  setPreferences(patch: Partial<Preferences>) {
+  setPreferences(patch: Parameters<Services["setPreferences"]>[0]) {
     return this.write(() => {
-      if (patch.ceiling !== undefined && (!Number.isFinite(patch.ceiling) || patch.ceiling <= 0)) {
-        throw new Error("Enter a weekly ceiling greater than zero.");
-      }
       const from: Units = this.state.preferences.units;
       Object.assign(this.state.preferences, patch);
       if (patch.units && patch.units !== from) for (const world of this.worlds.values()) world.draft = convertDraft(world.draft, from, patch.units);
     });
+  }
+
+  setCeiling(_edit: Parameters<Services["setCeiling"]>[0]): Promise<void> {
+    return Promise.reject(new UnavailableError("setCeiling"));
   }
 
   showMonth(_month: Day): Promise<void> {
@@ -363,6 +380,8 @@ export class StubServices implements Services {
   async openSpanEditor(target: SpanEditorTarget): Promise<SpanEditorTicket> {
     await wait(this.latency / 3);
     if (target.kind === "new") {
+      const intentRef = `intent-${++this.nextId}`;
+      this.createIntents.add(intentRef);
       return {
         ticketRef: `ticket-${++this.nextId}`,
         fields: {
@@ -373,7 +392,7 @@ export class StubServices implements Services {
           name: target.category === "SICK" ? "Sick" : target.category === "INJURED" ? "Injury" : "Holiday",
         },
         allowedActions: target.category === "HOLIDAY" ? ["create"] : ["create", "report"],
-        createReportIntentRef: `intent-${++this.nextId}`,
+        createReportIntentRef: intentRef,
         checkedRowRef: null,
         refusal: null,
       };
@@ -396,6 +415,9 @@ export class StubServices implements Services {
       if (operation.fields.last < operation.fields.first) throw new Error("The end date must be on or after the start date.");
       const id = operation.kind === "edit" ? this.checkedRows.get(operation.checkedRowRef) : undefined;
       if (operation.kind === "edit" && !id) throw new Error("Review the time off entry again.");
+      if (operation.kind !== "edit") {
+        if (!this.createIntents.delete(operation.intentRef)) throw new Error("Review the time off entry again.");
+      }
       const previous = id
         ? requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.")
         : undefined;
