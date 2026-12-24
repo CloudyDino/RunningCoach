@@ -1,6 +1,7 @@
 import {
   AdapterError, AdapterServices, type CalendarBridge, type RecoverRequest, type SessionBridge,
-  type SessionSnapshotV1, type SpanEditorTarget, type SpanSaveOperation, type Unsubscribe,
+  type SessionSnapshotV1, type SettingsSnapshot, type SpanEditorTarget, type SpanSaveOperation, type Unsubscribe,
+  type CeilingEdit, type DisplayPreferencePatch,
 } from "@runningcoach/ui";
 import { BrowserCredentialStore } from "./browserCredentialStore";
 import { BrowserDisplay } from "./browserDisplay";
@@ -17,6 +18,9 @@ export interface WasmSession {
   session_subscribe(listener: (snapshot: SessionSnapshotV1) => void): Unsubscribe | Promise<Unsubscribe>;
   session_snapshot(): SessionSnapshotV1 | Promise<SessionSnapshotV1>;
   session_recover(request: RecoverRequest): void | Promise<void>;
+  settingsSnapshot(): SettingsSnapshot | Promise<SettingsSnapshot>;
+  settingsSetPreferences(patch: DisplayPreferencePatch): SettingsSnapshot | Promise<SettingsSnapshot>;
+  settingsSetCeiling(edit: CeilingEdit): SettingsSnapshot | Promise<SettingsSnapshot>;
   calendarRefresh(): void | Promise<void>;
   calendarShowMonth(request: { month: string }): void | Promise<void>;
   calendarSelectFolder(request: { folderId: string | null }): void | Promise<void>;
@@ -121,13 +125,28 @@ function createComposition(initializer: WasmInitializer) {
     },
   };
 
-  return { bridge, authBridge, calendarBridge };
+  const settingsBridge = {
+    async refresh() {
+      const module = await loadSession();
+      return module.settingsSnapshot();
+    },
+    async setPreferences(patch: DisplayPreferencePatch) {
+      const module = await loadSession();
+      return module.settingsSetPreferences(patch);
+    },
+    async setCeiling(edit: CeilingEdit) {
+      const module = await loadSession();
+      return module.settingsSetCeiling(edit);
+    },
+  };
+
+  return { bridge, authBridge, calendarBridge, settingsBridge };
 }
 
 /** Browser-only composition. Generated Wasm stays behind this adapter boundary. */
 export class WasmServices extends AdapterServices {
   constructor(initializer: WasmInitializer = (module, port) => module.browser_configure(port)) {
-    const { bridge, authBridge, calendarBridge } = createComposition(initializer);
-    super(bridge, [], { calendar: calendarBridge, auth: authBridge });
+    const { bridge, authBridge, calendarBridge, settingsBridge } = createComposition(initializer);
+    super(bridge, [], { calendar: calendarBridge, auth: authBridge, settings: settingsBridge });
   }
 }

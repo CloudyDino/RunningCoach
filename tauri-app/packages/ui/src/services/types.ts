@@ -10,6 +10,13 @@ export type FormDisplay = "Follow intervals.icu" | "Percent of fitness" | "Absol
 export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "pending" | "locked" | "no-plan"
   | "calendar-loading" | "calendar-notice";
 export interface Preferences { units: Units; theme: Theme; form: FormDisplay; ceiling: number }
+export interface DisplayPreferencePatch { units?: Units; theme?: Theme; form?: FormDisplay }
+export interface CeilingEdit { amount: number | null; unit: "metres" | "seconds" }
+export interface SettingsSnapshot {
+  display: { units: Units; theme: Theme; formDisplay: FormDisplay };
+  effectiveForm: { percent: boolean | null; source: "owner-profile" | "missing" | "error" };
+  ceiling: { amountMeters: number | null; amountSeconds: number | null; editable: false; reason: string };
+}
 export interface Athlete { id: string; name: string }
 export interface Connection { method: "OAuth" | "API key"; ownerId: string; remember: boolean }
 export interface AuthState {
@@ -333,6 +340,7 @@ export interface AthleteState {
 }
 export interface AppState {
   connection: Connection | null; athletes: Athlete[]; athleteId: string; preferences: Preferences;
+  settings?: SettingsSnapshot;
   auth: AuthState;
   /** Tabs with real state in the current migration build; omitted means the fixture has the full shell. */
   availableTabs?: Tab[];
@@ -370,7 +378,8 @@ export interface Services {
   lookupAthlete(id: string): Promise<Athlete>;
   addAthlete(athlete: Athlete): Promise<void>;
   removeAthlete(id: string): Promise<void>;
-  setPreferences(patch: Partial<Preferences>): Promise<void>;
+  setPreferences(patch: DisplayPreferencePatch): Promise<void>;
+  setCeiling(edit: CeilingEdit): Promise<void>;
 
   showMonth(month: Day): Promise<void>;
   selectFolder(id: string): Promise<void>;

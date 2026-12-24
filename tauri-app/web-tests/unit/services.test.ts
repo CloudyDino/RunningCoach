@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  AdapterServices, type CalendarBridge, type PlanReadBridge, type SessionBridge, type SessionSnapshotV1, UnavailableError,
+  AdapterServices, type CalendarBridge, type PlanReadBridge, type SessionBridge, type SessionSnapshotV1,
+  type SettingsBridge, UnavailableError,
 } from "../../packages/ui/src/services/adapter";
 import type {
-  AppEvent as EventType, AppState as StateType, GeneratorState, PlanDraft,
+  AppEvent as EventType, AppState as StateType, GeneratorState, PlanDraft, SettingsSnapshot,
 } from "../../packages/ui/src/services/types";
 
 const state = (name = "state") => ({ marker: name } as unknown as StateType);
@@ -149,6 +150,51 @@ describe("Services adapter", () => {
     });
   });
 
+  it("routes display patches and ceiling edits through the Settings bridge", async () => {
+    const current = {
+      marker: "original",
+      preferences: { units: "Miles", theme: "Match system", form: "Follow intervals.icu", ceiling: 47 },
+    } as unknown as StateType;
+    const bridge: SessionBridge = {
+      subscribe: () => () => {},
+      snapshot: async () => ({ generation: 1, revision: 1, state: current }),
+      recover: async () => {},
+    };
+    const changed: SettingsSnapshot = {
+      display: { units: "Kilometres", theme: "Dark", formDisplay: "Absolute" },
+      effectiveForm: { percent: false, source: "owner-profile" },
+      ceiling: {
+        amountMeters: 75_000,
+        amountSeconds: null,
+        editable: false,
+        reason: "Volume ceiling writes are not available until plan write enablement completes.",
+      },
+    };
+    const settings: SettingsBridge = {
+      refresh: vi.fn(async () => changed),
+      setPreferences: vi.fn(async () => changed),
+      setCeiling: vi.fn(async () => changed),
+    };
+    const services = new AdapterServices(bridge, [], { settings });
+    const states: StateType[] = [];
+    services.subscribe(event => { if (event.type === "state") states.push(event.state); });
+    await viWaitFor(() => expect(states).toHaveLength(1));
+
+    await services.refresh();
+    await services.setPreferences({ units: "Kilometres", theme: "Dark", form: "Absolute" });
+    await services.setCeiling({ amount: 75_000, unit: "metres" });
+
+    expect(settings.refresh).toHaveBeenCalledTimes(1);
+    expect(settings.setPreferences).toHaveBeenCalledWith({
+      units: "Kilometres", theme: "Dark", form: "Absolute",
+    });
+    expect(settings.setCeiling).toHaveBeenCalledWith({ amount: 75_000, unit: "metres" });
+    expect(states.at(-1)).toMatchObject({
+      settings: changed,
+      preferences: { units: "Kilometres", theme: "Dark", form: "Absolute" },
+    });
+  });
+
   it("scrubs bridge failures and validates exact recovery IDs and attestations", async () => {
     const secret = "https://intervals.icu?token=secret";
     const bridge: SessionBridge = {
@@ -161,7 +207,9 @@ describe("Services adapter", () => {
     await expect(services.recover({ pendingId: "exact", action: "release" })).rejects.toThrow("Confirm");
     const failure = await services.recover({ pendingId: "exact", action: "check" }).catch(error => error);
     expect(failure.message).not.toContain(secret);
-    await expect(services.setPreferences({ ceiling: 1 })).rejects.toBeInstanceOf(UnavailableError);
+    await expect(services.setPreferences({ theme: "Dark" })).rejects.toBeInstanceOf(UnavailableError);
+    await expect(services.setCeiling({ amount: 80_000, unit: "metres" }))
+      .rejects.toBeInstanceOf(UnavailableError);
   });
 
   it("routes an injected plan read edit and republishes the holder state", async () => {

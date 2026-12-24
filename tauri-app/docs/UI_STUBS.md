@@ -205,3 +205,17 @@ A1 sign-in parameter, athlete lookup/add/remove/switch and Athlete summaries rem
 work; the Athletes row is still pending. The real A1 Playwright build is separate again
 (`wasm-test`) and uses generated Wasm plus the synthetic loopback provider rather than
 `StubServices`.
+
+## 2026-12-24 — Slice 07 B1: real Settings display intent
+
+Production desktop and web adapters now own the 07 `setPreferences` member through a typed
+Settings bridge. `DisplayPreferencePatch` contains only units, theme and the Form display override;
+the settings holder persists through `PreferencesServices`' display resource, derives effective
+Form from the connected owner profile, and returns validated ceiling fields for presentation.
+
+The new 07-owned `setCeiling` member and both platform command/export names are present, but remain
+explicitly `UNAVAILABLE` until 03 batch 3 delegates it to the ceiling writer. `Settings.svelte`
+keeps the Save ceiling control disabled with that reason and does not route the value through
+display persistence. Account, athlete and logout controls remain 01-owned and fixture mutation
+support for them is unchanged. `flows/settings.spec.ts` pins display-only saves, the disabled
+ceiling route and retained account composition.

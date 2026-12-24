@@ -8,7 +8,8 @@ import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestion
 import { fixtureReadiness } from "./readinessFixtures";
 import type {
   AppEvent, AppState, Athlete, AthleteState, Connection, DeleteReview, GeneratorState, MoveReview, Plan, PlanDraft, PlanReceipt,
-  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, Span, SpanInput,
+  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, SettingsSnapshot,
+  Span, SpanInput,
   SpanEditorTarget, SpanEditorTicket, SpanFields, SpanSaveOperation, SpanWriteResult, SpanWriteSnapshot,
   SuggestionFilter, SuggestionReview, RecoveryKind, Units,
 } from "./types";
@@ -135,6 +136,20 @@ export class StubServices implements Services {
   }
 
   // BACKEND: AppEvents pushing each holder's state.
+  private settings(): SettingsSnapshot {
+    const { units, theme, form, ceiling } = this.state.preferences;
+    return {
+      display: { units, theme, formDisplay: form },
+      effectiveForm: { percent: this.percent, source: "owner-profile" },
+      ceiling: {
+        amountMeters: ceiling * 1609.344,
+        amountSeconds: null,
+        editable: false,
+        reason: "Volume ceiling writes are not available until plan write enablement completes.",
+      },
+    };
+  }
+
   private snapshot(): AppState {
     const world = this.current;
     const data = world.data;
@@ -143,7 +158,7 @@ export class StubServices implements Services {
       ? { ...world.preview, value: { ...world.preview.value, fitness: fitnessState(world.preview.value.fitness.points, this.percent) } }
       : world.preview;
     return clone({
-      ...this.state, athlete: data, today,
+      ...this.state, settings: this.settings(), athlete: data, today,
       dashboard: { loading: this.reading, value: dashboardState({ athlete: data, today, percent: this.percent,
         fitness: fixtureFitness(data.spans, this.index), readiness: fixtureReadiness[this.index] }) },
       calendar: calendarState(data, today, world.month, world.folder, world.selected),
@@ -272,15 +287,16 @@ export class StubServices implements Services {
   }
 
   // BACKEND: runningcoach-data preferences.
-  setPreferences(patch: Partial<Preferences>) {
+  setPreferences(patch: Parameters<Services["setPreferences"]>[0]) {
     return this.write(() => {
-      if (patch.ceiling !== undefined && (!Number.isFinite(patch.ceiling) || patch.ceiling <= 0)) {
-        throw new Error("Enter a weekly ceiling greater than zero.");
-      }
       const from: Units = this.state.preferences.units;
       Object.assign(this.state.preferences, patch);
       if (patch.units && patch.units !== from) for (const world of this.worlds.values()) world.draft = convertDraft(world.draft, from, patch.units);
     });
+  }
+
+  setCeiling(_edit: Parameters<Services["setCeiling"]>[0]): Promise<void> {
+    return Promise.reject(new UnavailableError("setCeiling"));
   }
 
   showMonth(_month: Day): Promise<void> {

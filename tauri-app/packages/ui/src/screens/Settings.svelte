@@ -5,7 +5,9 @@
   import { displayDate } from "../dates";
   import { distanceIn, inMiles, unitLabel } from "../format";
   import type { PlatformChrome } from "../platform";
-  import type { AppState, Athlete, FormDisplay, Preferences, Services, Span, Tab, Theme, Units } from "../services/types";
+  import type {
+    AppState, Athlete, CeilingEdit, DisplayPreferencePatch, FormDisplay, Services, Span, Tab, Theme, Units,
+  } from "../services/types";
 
   let { session, services, chrome, navigate }: {
     session: AppState; services: Services; chrome: PlatformChrome; navigate: (tab: Tab) => void;
@@ -27,7 +29,17 @@
   const locked = $derived(!!session.lock);
   const upcoming = $derived(session.timeOff.current);
   const older = $derived(session.timeOff.older);
-  const ceilingValue = $derived(Number(distanceIn(prefs.ceiling, prefs.units).toFixed(1)));
+  const ceilingSnapshot = $derived(session.settings?.ceiling);
+  const ceilingUnit = $derived(session.generator.volumeUnit === "min" ? "seconds" : "metres");
+  const ceilingValue = $derived.by(() => {
+    if (ceilingUnit === "seconds") {
+      const seconds = ceilingSnapshot?.amountSeconds;
+      return seconds == null ? undefined : Number((seconds / 60).toFixed(1));
+    }
+    const metres = ceilingSnapshot?.amountMeters ?? (session.settings ? undefined : prefs.ceiling * 1609.344);
+    return metres == null ? undefined : Number(distanceIn(metres / 1609.344, prefs.units).toFixed(1));
+  });
+  const ceilingWriteReason = "Volume ceiling writes are not available until plan write enablement completes.";
   const initials = (name: string) => name.split(" ").slice(0, 2).map(p => p[0]).join("");
 
   function open(which: typeof modal) {
@@ -40,14 +52,16 @@
     try { await action(); notice = success; modal = undefined; }
     catch (e) { error = (e as Error).message; }
   }
-  function set(patch: Partial<Preferences>) {
+  function set(patch: DisplayPreferencePatch) {
     void change(() => services.setPreferences(patch));
   }
   function saveVolume(e: SubmitEvent) {
     e.preventDefault();
     if (!ceiling || ceiling <= 0) { error = "Enter a weekly ceiling greater than zero."; return; }
-    const miles = inMiles(ceiling, prefs.units);
-    void change(async () => { await services.setPreferences({ ceiling: miles }); ceiling = undefined; }, "Weekly ceiling saved.");
+    const edit: CeilingEdit = ceilingUnit === "seconds"
+      ? { amount: ceiling * 60, unit: "seconds" }
+      : { amount: inMiles(ceiling, prefs.units) * 1609.344, unit: "metres" };
+    void change(async () => { await services.setCeiling(edit); ceiling = undefined; }, "Weekly ceiling saved.");
   }
 </script>
 
@@ -128,12 +142,13 @@
       {#each forms as form}<button aria-pressed={prefs.form === form} onclick={() => set({ form })} disabled={locked}>{form}</button>{/each}
     </div></fieldset>
     <form class="row volume" onsubmit={saveVolume}>
-      <label class="field">Weekly ceiling ({unitLabel(prefs.units)})
-        <input type="number" step="0.1" min="0.1" max="1000" required value={ceiling ?? ceilingValue}
+      <label class="field">Weekly ceiling ({ceilingUnit === "seconds" ? "min" : unitLabel(prefs.units)})
+        <input type="number" step="0.1" min="0.1" max="1000" required value={ceiling ?? ceilingValue ?? ""}
           oninput={(e) => ceiling = e.currentTarget.valueAsNumber} />
       </label>
-      <button disabled={locked || ceiling === undefined}>Save ceiling</button>
+      <button disabled aria-describedby="ceiling-write-reason">Save ceiling</button>
     </form>
+    <p class="muted" id="ceiling-write-reason">{ceilingWriteReason}</p>
   </div>
 </section>
 <section class="section">

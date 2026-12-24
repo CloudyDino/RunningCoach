@@ -758,3 +758,20 @@ keep/clear and pending-clear refusal. It passed in the focused gate and full 106
 suite; the full set passed 100 repetitions (600 cases), and the three logout/clear cases passed
 another 100 repetitions (300 cases) after final clear-rollback hardening. Real-provider evidence,
 OAuth and the pinned combined journey remain owned by later slices.
+
+### App — Settings display preferences and ceiling intent (slice 07 B1, 2026-12-24)
+
+- `settings_holder.rs` exposes the 07-owned display-only `DisplayPreferencePatch` and
+  `SettingsSnapshotV1`. It reads and patches only F3's display preference resource, derives Form
+  from the owner profile and the stored override, and reads the selected athlete's validated
+  ceiling fields without changing plan or account partitions.
+- Desktop and Wasm expose typed `settings_snapshot` / `settingsSnapshot` and
+  `settings_set_preferences` / `settingsSetPreferences` adapters. The adapter refreshes Settings
+  state through that narrow boundary and preserves the 01-owned account, roster and logout
+  composition.
+- `CeilingEdit` is a typed metres/seconds edit, carried by
+  `settings_set_ceiling` / `settingsSetCeiling` for the 03 batch-3 consumer. The command remains
+  fail-closed with an explicit disabled reason; neither target sends a write.
+- Added 4 app-layer unit cases, 3 UI service cases and 8 project-expanded Settings Playwright cases.
+  The focused selector passed 80/80 at ten repetitions; the complete matrix passed 130 with 28
+  skipped.

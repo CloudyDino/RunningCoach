@@ -14,6 +14,9 @@ use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1}
 use runningcoach_app::connected_session::ConnectedSession;
 use runningcoach_app::preferences_services::PreferencesServices;
 use runningcoach_app::session_graph::{ServiceSlot, SessionGraph, SessionGraphSlots};
+use runningcoach_app::settings_holder::{
+    self, CeilingEdit, DisplayPreferencePatch, SettingsCommandErrorV1, SettingsSnapshotV1,
+};
 use runningcoach_app::sign_in_holder::{
     ApiKeyInput, AuthError, AuthErrorKind, ClearInspection, ClearInspectionPermit, ConnectPlatform,
     SignInHolder,
@@ -115,6 +118,13 @@ impl CommandErrorV1 {
         };
         Self {
             code: code.to_string(),
+            message: error.message,
+        }
+    }
+
+    fn settings(error: SettingsCommandErrorV1) -> Self {
+        Self {
+            code: error.code,
             message: error.message,
         }
     }
@@ -779,6 +789,40 @@ impl ApplicationRuntime {
         request: CalendarSelectEntryRequestV1,
     ) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
         self.calendar()?.select_entry(request).await
+    }
+
+    pub async fn settings_snapshot(&self) -> Result<SettingsSnapshotV1, CommandErrorV1> {
+        let session = self.settings_session()?;
+        settings_holder::read(session.as_ref())
+            .await
+            .map_err(CommandErrorV1::settings)
+    }
+
+    pub async fn settings_set_preferences(
+        &self,
+        patch: DisplayPreferencePatch,
+    ) -> Result<SettingsSnapshotV1, CommandErrorV1> {
+        let session = self.settings_session()?;
+        settings_holder::set_preferences(session.as_ref(), patch)
+            .await
+            .map_err(CommandErrorV1::settings)
+    }
+
+    pub fn settings_set_ceiling(
+        &self,
+        _edit: CeilingEdit,
+    ) -> Result<SettingsSnapshotV1, CommandErrorV1> {
+        Err(CommandErrorV1::settings(
+            SettingsCommandErrorV1::unavailable(),
+        ))
+    }
+
+    fn settings_session(&self) -> Result<Arc<AppSession>, CommandErrorV1> {
+        read_lock(&self.inner.session)
+            .graph
+            .as_ref()
+            .map(|graph| Arc::clone(&graph.session))
+            .ok_or_else(CommandErrorV1::unavailable)
     }
 
     fn calendar(&self) -> Result<Arc<CalendarHolder>, CalendarCommandErrorV1> {

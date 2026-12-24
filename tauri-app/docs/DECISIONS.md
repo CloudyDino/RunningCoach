@@ -2507,3 +2507,23 @@ batches. Decisions:
   each write index, separating attempted from landed writes and proving recovery sends no write.
   The shared legacy-tag state lives in the synthetic upstream fixture for later 06/07 reuse.
 
+## 2026-12-24 — Slice 07 B1: display preferences and deferred ceiling writes
+
+- **Settings patches are display-only by contract.** `DisplayPreferencePatch` has only units,
+  theme and the Form override. The transform reserves and writes `DisplayPrefs`, so an unrelated
+  athlete/plan/account field cannot be changed through `setPreferences`. The bridge returns a
+  holder-shaped Settings snapshot, and the target adapter emits that state without inventing a
+  read through `StubServices`.
+- **Effective Form is derived at read time.** A stored explicit percent/absolute override wins;
+  `FOLLOW_INTERVALS` follows only the connected owner's profile. Missing and failed profile
+  reads stay visible as `missing` / `error` rather than borrowing a coached athlete's flag or
+  turning a failed read into a false value.
+- **Ceiling edits fail closed before 03 batch 3.** The typed edit supports metres or seconds and
+  `null` for a clear, but `settings_set_ceiling`/`settingsSetCeiling` always return `UNAVAILABLE`
+  in B1 with an explicit reason. The selected athlete's validated local ceiling fields remain
+  readable in the Settings snapshot.
+- **The UI keeps a fixture-only legacy ceiling.** `Preferences.ceiling` remains for unrelated
+  fixture flows because those are not the production Settings authority; production adapter state
+  carries the B1 `SettingsSnapshot.ceiling` fields. When 03 batch 3 enables writes, the fixture
+  compatibility field can be removed as part of its owning inventory change.
+

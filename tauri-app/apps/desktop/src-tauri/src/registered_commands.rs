@@ -20,4 +20,7 @@ pub const COMMANDS: &[&str] = &[
     "auth_connect_key",
     "auth_logout",
     "auth_replace_key",
+    "settings_snapshot",
+    "settings_set_preferences",
+    "settings_set_ceiling",
 ];

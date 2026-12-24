@@ -120,6 +120,20 @@ describe("synthetic services", () => {
     expect(w.current.preferences.units).toBe("Miles");
     expect(w.current.athlete.plans).toHaveLength(0);
   });
+
+  it("persists display-only preferences and keeps ceiling writes explicitly unavailable", async () => {
+    const w = world();
+    await w.service.setPreferences({ units: "Kilometres", theme: "Dark", form: "Absolute" });
+    expect(w.current.preferences).toMatchObject({
+      units: "Kilometres", theme: "Dark", form: "Absolute", ceiling: 47,
+    });
+    expect(w.current.settings?.ceiling).toMatchObject({
+      editable: false,
+      reason: "Volume ceiling writes are not available until plan write enablement completes.",
+    });
+    await expect(w.service.setCeiling({ amount: 75_000, unit: "metres" }))
+      .rejects.toMatchObject({ code: "UNAVAILABLE", member: "setCeiling" });
+  });
 });
 
 describe("calendar and plan input", () => {

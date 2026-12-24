@@ -272,6 +272,29 @@ async fn auth_replace_key(
     runtime.auth_replace_key(key).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn settings_snapshot(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+) -> Result<runningcoach_app::settings_holder::SettingsSnapshotV1, CommandErrorV1> {
+    runtime.settings_snapshot().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn settings_set_preferences(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    patch: runningcoach_app::settings_holder::DisplayPreferencePatch,
+) -> Result<runningcoach_app::settings_holder::SettingsSnapshotV1, CommandErrorV1> {
+    runtime.settings_set_preferences(patch).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn settings_set_ceiling(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    edit: runningcoach_app::settings_holder::CeilingEdit,
+) -> Result<runningcoach_app::settings_holder::SettingsSnapshotV1, CommandErrorV1> {
+    runtime.settings_set_ceiling(edit)
+}
+
 fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }
@@ -321,6 +344,9 @@ pub fn run() {
             auth_connect_key,
             auth_logout,
             auth_replace_key,
+            settings_snapshot,
+            settings_set_preferences,
+            settings_set_ceiling,
         ])
         .run(application_context())
         .expect("error while running tauri application");
@@ -430,7 +456,10 @@ mod tests {
                 availability_resolve_span,
                 auth_connect_key,
                 auth_logout,
-                auth_replace_key
+                auth_replace_key,
+                settings_snapshot,
+                settings_set_preferences,
+                settings_set_ceiling
             ])
             .build(application_context())
             .expect("test app");

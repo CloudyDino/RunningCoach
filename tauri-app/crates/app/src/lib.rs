@@ -51,6 +51,7 @@ pub mod preferences_services;
 pub mod replace_token;
 pub mod selected_athlete_session;
 pub mod session_graph;
+pub mod settings_holder;
 pub mod shared_plan_read;
 pub mod sign_in_holder;
 pub mod suggestion_text;

@@ -178,8 +178,8 @@ test("settings units, ceiling, theme and form, adds athlete and manages older ti
   await page.getByRole("button", { name: "Percent of fitness" }).click();
   await expect(page.getByRole("button", { name: "Percent of fitness" })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("Weekly ceiling (km)").fill("65");
-  await page.getByRole("button", { name: "Save ceiling" }).click();
-  await expect(page.getByText("Weekly ceiling saved.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save ceiling" })).toBeDisabled();
+  await expect(page.getByText("Volume ceiling writes are not available until plan write enablement completes.")).toBeVisible();
   await page.getByLabel("Athlete id", { exact: true }).fill("i100009");
   await page.getByRole("button", { name: "Add athlete", exact: true }).click();
   await expect(page.getByRole("button", { name: "Remove Athlete i100009" })).toBeVisible();
