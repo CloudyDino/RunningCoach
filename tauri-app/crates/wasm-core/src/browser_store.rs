@@ -2120,7 +2120,7 @@ mod browser_tests {
     }
 
     #[allow(clippy::arc_with_non_send_sync)]
-    fn recovery_graph(owner: &str) -> Rc<SessionGraph> {
+    fn recovery_graph(owner: &str) -> Rc<crate::session::CalendarGraph> {
         let client = Arc::new(IntervalsClient::new(
             Box::new(NoNetwork),
             ApiCredentials::new("synthetic".to_string(), false),
@@ -2146,7 +2146,10 @@ mod browser_tests {
             SessionPolicy::default(),
             None,
         );
-        Rc::new(SessionGraph::new(Arc::new(session)))
+        Rc::new(
+            SessionGraph::new(Arc::new(session))
+                .with_typed_slots(crate::session::CalendarGraphSlots::default()),
+        )
     }
 
     struct TestRecoveryHandler {

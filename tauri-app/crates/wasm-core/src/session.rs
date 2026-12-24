@@ -22,8 +22,9 @@ use wasm_bindgen::prelude::*;
 
 pub const SESSION_SNAPSHOT_SCHEMA: u32 = 1;
 
-type CalendarGraphSlots = SessionGraphSlots<(), (), (), (), (), (), (), (), (), (), CalendarHolder>;
-type CalendarGraph = SessionGraph<CalendarGraphSlots>;
+pub(crate) type CalendarGraphSlots =
+    SessionGraphSlots<(), (), (), (), (), (), (), (), (), (), CalendarHolder>;
+pub(crate) type CalendarGraph = SessionGraph<CalendarGraphSlots>;
 
 thread_local! {
     static SESSION_CORE: Rc<SessionCore> =
