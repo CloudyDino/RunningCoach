@@ -3,9 +3,11 @@ import { test as base, expect } from "./guard";
 
 export interface LoopbackControl {
   appUrl: string;
+  upstreamUrl: string;
   profileRequests(): Promise<number>;
+  tokenRequests(): Promise<number>;
   requestCount(): Promise<number>;
-  fault(target: "profile" | "all"): Promise<void>;
+  fault(target: "profile" | "all" | "oauth-scope" | "revoke"): Promise<void>;
   clearFaults(): Promise<void>;
 }
 
@@ -41,19 +43,26 @@ export const test = base.extend<{ loopback: LoopbackControl }>({
   loopback: async ({}, use) => {
     const appUrl = process.env.RC_WASM_TEST_APP_URL;
     const controlUrl = process.env.RC_WASM_TEST_CONTROL_URL;
+    const upstreamUrl = process.env.RC_WASM_TEST_UPSTREAM_URL;
     const lockDirectory = process.env.RC_WASM_TEST_LOCK_DIR;
-    if (!appUrl || !controlUrl || !lockDirectory) {
+    if (!appUrl || !controlUrl || !upstreamUrl || !lockDirectory) {
       throw new Error("The global Wasm-test setup did not provide its preview and control endpoints.");
     }
     await acquire(lockDirectory);
     try {
       await controlRequest(controlUrl, "/reset", { method: "POST" });
       const status = async () => await controlRequest(controlUrl, "/status").then(
-        response => response.json() as Promise<{ requestCount: number; profileRequests: number }>,
+        response => response.json() as Promise<{
+          requestCount: number;
+          profileRequests: number;
+          tokenRequests: number;
+        }>,
       );
       await use({
         appUrl,
+        upstreamUrl,
         profileRequests: async () => (await status()).profileRequests,
+        tokenRequests: async () => (await status()).tokenRequests,
         requestCount: async () => (await status()).requestCount,
         fault: async target => {
           await controlRequest(controlUrl, `/fault/${target}`, { method: "POST" });

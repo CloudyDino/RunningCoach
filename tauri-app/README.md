@@ -46,8 +46,8 @@ tauri-app/
 - **Web bridge** — the same domain exports a Wasm package through `wasm-bindgen`, exercised by
   `wasm-pack test --node` separately from the stubbed frontends.
 - **Ported domain** — the generator, rules engine, verifier, calendar, and write-safety core.
-- **Ported data layer** — the intervals.icu client, preference records, and OAuth protocol helpers
-  (`crates/data`); the OAuth loopback/platform adapters remain with the app layers.
+- **Ported data layer** — the intervals.icu client, preference records, OAuth protocol helpers
+  (`crates/data`), and the real desktop/browser OAuth adapters.
 - **In progress** — UI parity and app service wiring. See [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 ## Build & test

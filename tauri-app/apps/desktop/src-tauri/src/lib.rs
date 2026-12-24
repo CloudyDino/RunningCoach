@@ -24,6 +24,7 @@ use serde::Serialize;
 use std::fmt;
 use tauri::{Emitter, Manager};
 
+mod desktop_oauth;
 #[cfg(test)]
 mod registered_commands;
 pub mod runtime;
@@ -254,6 +255,22 @@ async fn auth_connect_key(
     runtime.auth_connect_key(owner_id, key).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn auth_oauth_start(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    attempt_id: String,
+) -> Result<(), CommandErrorV1> {
+    runtime.auth_oauth_start(attempt_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn auth_oauth_cancel(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    attempt_id: String,
+) -> Result<(), CommandErrorV1> {
+    runtime.auth_oauth_cancel(attempt_id)
+}
+
 /// Remove the stored API-key credential and close/drain the active graph.
 #[tauri::command(rename_all = "camelCase")]
 async fn auth_logout(
@@ -319,6 +336,8 @@ pub fn run() {
             availability_delete_span,
             availability_resolve_span,
             auth_connect_key,
+            auth_oauth_start,
+            auth_oauth_cancel,
             auth_logout,
             auth_replace_key,
         ])
@@ -429,6 +448,8 @@ mod tests {
                 availability_delete_span,
                 availability_resolve_span,
                 auth_connect_key,
+                auth_oauth_start,
+                auth_oauth_cancel,
                 auth_logout,
                 auth_replace_key
             ])
@@ -470,6 +491,8 @@ mod tests {
             "calendar_select_folder",
             "calendar_select_entry",
             "auth_connect_key",
+            "auth_oauth_start",
+            "auth_oauth_cancel",
             "auth_logout",
             "auth_replace_key",
         ] {

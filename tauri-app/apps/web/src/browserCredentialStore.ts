@@ -35,6 +35,7 @@ export interface BrowserAccountRecord extends BrowserAccount {
 export interface BrowserCredentialPort {
   locationLabel(): string;
   remember(): boolean;
+  setRemember(remember: boolean): void;
   readSecret(account: string): string | null;
   writeSecret(account: string, secret: string): void;
   deleteSecret(account: string): void;
@@ -145,6 +146,7 @@ export class BrowserCredentialStore {
     return {
       locationLabel: () => this.locationLabel,
       remember: () => this.remember,
+      setRemember: remember => this.setRemember(remember),
       readSecret: account => this.read(account),
       writeSecret: (account, secret) => this.write(account, secret),
       deleteSecret: account => this.delete(account),

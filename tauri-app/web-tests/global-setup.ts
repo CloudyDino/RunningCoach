@@ -102,6 +102,7 @@ export default async function globalSetup() {
   await waitFor(appUrl, preview);
 
   process.env.RC_WASM_TEST_APP_URL = appUrl;
+  process.env.RC_WASM_TEST_UPSTREAM_URL = ready.upstreamUrl;
   process.env.RC_WASM_TEST_CONTROL_URL = ready.controlUrl;
   process.env.RC_WASM_TEST_LOCK_DIR = join(tmpdir(), `runningcoach-wasm-test-${randomUUID()}`);
 

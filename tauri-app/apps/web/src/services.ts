@@ -4,6 +4,7 @@ import {
 } from "@runningcoach/ui";
 import { BrowserCredentialStore } from "./browserCredentialStore";
 import { BrowserDisplay } from "./browserDisplay";
+import { BrowserOAuthRedirect, type OAuthRedirect } from "./browserOAuthRedirect";
 import { WebStorage } from "./browserStorage";
 
 export interface WasmSession {
@@ -11,9 +12,12 @@ export interface WasmSession {
   browser_configure(port: ReturnType<BrowserCredentialStore["wasmPort"]>): void;
   browser_configure_test?(port: ReturnType<BrowserCredentialStore["wasmPort"]>): void;
   connect_key(ownerId: string, key: string, signal?: AbortSignal): Promise<void>;
+  finish_oauth(code: string, verifier: string): Promise<void>;
+  refuse_oauth(message: string): void;
   restore(): Promise<void>;
   replace_key(key: string): Promise<void>;
   logout(clearLocalData: boolean): Promise<void>;
+  set_remember_credentials(remember: boolean): Promise<void>;
   session_subscribe(listener: (snapshot: SessionSnapshotV1) => void): Unsubscribe | Promise<Unsubscribe>;
   session_snapshot(): SessionSnapshotV1 | Promise<SessionSnapshotV1>;
   session_recover(request: RecoverRequest): void | Promise<void>;
@@ -29,21 +33,36 @@ export interface WasmSession {
 
 type WasmInitializer = (module: WasmSession, port: ReturnType<BrowserCredentialStore["wasmPort"]>) => void;
 
-function createComposition(initializer: WasmInitializer) {
+function createComposition(initializer: WasmInitializer, initialRedirect: OAuthRedirect) {
+  const sessionStorage = new WebStorage(window.sessionStorage);
   const browserCredentials = new BrowserCredentialStore(
-    new WebStorage(window.sessionStorage),
+    sessionStorage,
     new WebStorage(window.localStorage),
   );
+  const browserOAuth = new BrowserOAuthRedirect(sessionStorage);
   const browserDisplay = new BrowserDisplay(new WebStorage(window.localStorage));
   let modulePromise: Promise<WasmSession> | undefined;
   async function loadSession(): Promise<WasmSession> {
     modulePromise ??= (async () => {
-    const base = import.meta.env.BASE_URL;
-    const module = await import(/* @vite-ignore */ `${base}wasm/runningcoach_wasm_core.js`) as WasmSession;
-    await module.default();
-    initializer(module, browserCredentials.wasmPort());
-    await module.restore();
-    return module;
+      const base = import.meta.env.BASE_URL;
+      const module = await import(/* @vite-ignore */ `${base}wasm/runningcoach_wasm_core.js`) as WasmSession;
+      await module.default();
+      initializer(module, browserCredentials.wasmPort());
+      if (initialRedirect.type === "authorized") {
+        await runHolderBootstrap(module, () => module.restore());
+        const snapshot = await module.session_snapshot();
+        if (snapshot.availability !== "connected") {
+          await runHolderBootstrap(module, () =>
+            module.finish_oauth(initialRedirect.code, initialRedirect.verifier),
+          );
+        }
+      } else {
+        await runHolderBootstrap(module, () => module.restore());
+        if (initialRedirect.type === "refused") {
+          module.refuse_oauth(initialRedirect.message);
+        }
+      }
+      return module;
     })();
     return modulePromise;
   }
@@ -73,15 +92,34 @@ function createComposition(initializer: WasmInitializer) {
       key: string,
       signal?: AbortSignal,
     ) {
+      signal?.throwIfAborted();
+      const module = await loadSession();
+      signal?.throwIfAborted();
+      await module.set_remember_credentials(remember);
       if (method === "OAuth") {
-        throw new AdapterError("REJECTED", "signIn", "OAuth sign-in is not available.");
+        try {
+          await browserOAuth.start(undefined, signal);
+        } catch (error) {
+          throw new AdapterError(
+            "REJECTED",
+            "signIn",
+            error instanceof Error ? error.message : "Could not start OAuth sign-in.",
+          );
+        }
+        return;
+      }
+      try {
+        browserOAuth.cancel();
+      } catch {
+        throw new AdapterError(
+          "REJECTED",
+          "signIn",
+          "Could not replace the pending sign-in attempt. Allow site data and try again.",
+        );
       }
       if (!ownerId.trim() || !key.trim()) {
         throw new AdapterError("REJECTED", "signIn", "Enter your API key and athlete id.");
       }
-      signal?.throwIfAborted();
-      browserCredentials.setRemember(remember);
-      const module = await loadSession();
       signal?.throwIfAborted();
       await module.connect_key(ownerId.trim(), key.trim(), signal);
     },
@@ -92,11 +130,15 @@ function createComposition(initializer: WasmInitializer) {
       const module = await loadSession();
       await module.replace_key(key.trim());
     },
+    async setRememberCredentials(remember: boolean) {
+      const module = await loadSession();
+      await module.set_remember_credentials(remember);
+    },
     async logOut(clear: boolean) {
       const module = await loadSession();
       await module.logout(clear);
       if (clear) {
-        browserCredentials.setRemember(false);
+        await module.set_remember_credentials(false);
         browserDisplay.clear();
       }
     },
@@ -121,13 +163,37 @@ function createComposition(initializer: WasmInitializer) {
     },
   };
 
-  return { bridge, authBridge, calendarBridge };
+  return {
+    bridge,
+    authBridge,
+    calendarBridge,
+    ready: async () => { await loadSession(); },
+  };
+}
+
+async function runHolderBootstrap(module: WasmSession, action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    const snapshot = await module.session_snapshot();
+    if (!snapshot.auth?.error && !snapshot.auth?.keyError) throw error;
+  }
 }
 
 /** Browser-only composition. Generated Wasm stays behind this adapter boundary. */
 export class WasmServices extends AdapterServices {
-  constructor(initializer: WasmInitializer = (module, port) => module.browser_configure(port)) {
-    const { bridge, authBridge, calendarBridge } = createComposition(initializer);
+  private readonly readyPromise: () => Promise<void>;
+
+  constructor(
+    initializer: WasmInitializer = (module, port) => module.browser_configure(port),
+    initialRedirect: OAuthRedirect = { type: "none" },
+  ) {
+    const { bridge, authBridge, calendarBridge, ready } = createComposition(initializer, initialRedirect);
     super(bridge, [], { calendar: calendarBridge, auth: authBridge });
+    this.readyPromise = ready;
+  }
+
+  ready(): Promise<void> {
+    return this.readyPromise();
   }
 }

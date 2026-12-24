@@ -22,6 +22,9 @@ export interface SessionSnapshotV1 {
     saving: boolean;
     replacingKey: boolean;
     loggingOut: boolean;
+    oauthConnecting?: boolean;
+    oauth?: boolean;
+    oauthRevokeWarning?: string;
     ownerId: string;
     remember: boolean;
     error?: string | null;
@@ -77,6 +80,7 @@ export interface AuthBridge {
   ): Promise<void>;
   logOut(clear: boolean): Promise<void>;
   replaceKey(key: string): Promise<void>;
+  setRememberCredentials(remember: boolean): Promise<void>;
 }
 
 export class AdapterError extends Error implements ServiceFailure {
@@ -155,7 +159,7 @@ function appState(snapshot: SessionSnapshotV1): AppState {
   const athletes = athleteIds.map(id => ({ id, name: names[id]?.trim() || id }));
   return {
     connection: snapshot.availability === "connected" && ownerId
-      ? { method: "API key", ownerId, remember: snapshot.auth?.remember ?? false }
+      ? { method: snapshot.auth?.oauth ? "OAuth" : "API key", ownerId, remember: snapshot.auth?.remember ?? false }
       : null,
     athletes,
     athleteId,
@@ -165,6 +169,9 @@ function appState(snapshot: SessionSnapshotV1): AppState {
       saving: snapshot.auth?.saving ?? false,
       replacingKey: snapshot.auth?.replacingKey ?? false,
       loggingOut: snapshot.auth?.loggingOut ?? false,
+      oauthConnecting: snapshot.auth?.oauthConnecting ?? false,
+      oauth: snapshot.auth?.oauth ?? false,
+      ...(snapshot.auth?.oauthRevokeWarning ? { oauthRevokeWarning: snapshot.auth.oauthRevokeWarning } : {}),
       ownerId: snapshot.auth?.ownerId ?? ownerId,
       remember: snapshot.auth?.remember ?? false,
       ...(snapshot.auth?.error ? { error: snapshot.auth.error } : {}),
@@ -369,6 +376,11 @@ export class AdapterServices implements Services {
     if (!this.authBridge) return this.unavailablePromise("replaceKey");
     try { await this.authBridge.replaceKey(...args); }
     catch (error) { throw scrubError(error, "replaceKey"); }
+  };
+  setRememberCredentials = async (...args: Parameters<Services["setRememberCredentials"]>): ReturnType<Services["setRememberCredentials"]> => {
+    if (!this.authBridge) return this.unavailablePromise("setRememberCredentials");
+    try { await this.authBridge.setRememberCredentials(...args); }
+    catch (error) { throw scrubError(error, "setRememberCredentials"); }
   };
   selectAthlete = (..._args: Parameters<Services["selectAthlete"]>): ReturnType<Services["selectAthlete"]> => this.unavailablePromise("selectAthlete");
   lookupAthlete = (..._args: Parameters<Services["lookupAthlete"]>): ReturnType<Services["lookupAthlete"]> => this.unavailablePromise("lookupAthlete");

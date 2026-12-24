@@ -17,6 +17,9 @@ export interface AuthState {
   saving: boolean;
   replacingKey: boolean;
   loggingOut: boolean;
+  oauthConnecting?: boolean;
+  oauth?: boolean;
+  oauthRevokeWarning?: string;
   ownerId: string;
   remember: boolean;
   error?: string;
@@ -366,6 +369,7 @@ export interface Services {
   signIn(method: Connection["method"], remember: boolean, ownerId?: string, key?: string, signal?: AbortSignal): Promise<void>;
   logOut(clear: boolean): Promise<void>;
   replaceKey(key: string): Promise<void>;
+  setRememberCredentials(remember: boolean): Promise<void>;
   selectAthlete(id: string): Promise<void>;
   lookupAthlete(id: string): Promise<Athlete>;
   addAthlete(athlete: Athlete): Promise<void>;

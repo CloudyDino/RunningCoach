@@ -801,3 +801,52 @@ OAuth and the pinned combined journey remain owned by later slices.
   Cached-Dashboard evidence is explicitly missing because the shipping entrypoints
   do not have a synthetic production profile; batches B/C and slice 10 must not
   infer that evidence from browser fixtures or real credentials.
+
+### Slice 01 A2 — OAuth core and desktop loopback (2026-12-24)
+
+`SignInHolder` now owns the transport-neutral OAuth finish: the code is exchanged exactly once,
+all requested scopes are checked (with WRITE satisfying READ), the provider owner is verified
+with Bearer credentials, and A1's credential/account commit publishes one OAuth session. State
+and verifier generation are independent and fallible. API-key takeover and cancellation are
+accepted only before the durable credential commit; a delivered token that was not handed off
+is revoked best effort and revoke failure remains visible.
+
+The desktop adapter binds one IPv4-only `127.0.0.1` listener for the exact registered root
+redirect, ignores malformed callbacks, closes on success/denial/cancel/timeout, and opens the
+authorize URL only from trusted Rust. `auth_oauth_start` and `auth_oauth_cancel` are registered
+with Tauri ACL; stale attempt IDs cannot cancel a newer attempt. A native test drives the real
+fake authorize/approve page, the loopback callback, one-use exchange, Bearer profile verification
+and revoke. No webview shell/opener permission is exposed.
+
+**09/10 release checklist for OAuth.** On an owner-approved staging environment, verify
+desktop loopback OAuth and the exact Pages callback, an authenticated owner/allowed coached
+read, API-key fallback, revoke/logout and signed-out restart. Record date, platform, browser/OS,
+route and pass/block only; never record identities, credentials, tokens or callback URLs. A missing
+approved environment is `blocked`, and a failed live OAuth check blocks release.
+
+The F7 installed-app runner still proves only one visible heading and cannot yet drive the
+system-browser handoff. A5 must add the installed desktop journey: launch browser/cancel, approve
+through loopback, verify the persisted keychain choice and restart unchanged. A5 also owns the
+combined OAuth/remember/athlete-switch journey and screenshot/a11y evidence; 10 owns the final
+installed regression. No placeholder macOS accessibility journey was added here.
+
+### Slice 01 A3 — browser redirect and remembered startup (2026-12-24)
+
+The browser now owns one same-tab redirect record under the fresh `rc.oauth-pending` key:
+schema version, independently generated state/verifier, registered page-directory URI and
+issue time. Startup consumes that record before loading Wasm, scrubs only provider query
+fields with `history.replaceState`, preserves unrelated query/fragment and rejects malformed,
+duplicate, stale, wrong-page or outside-10-minute callbacks. Wasm then exchanges through the
+shared A2 holder; initialization errors replace the page with a visible failure and never mount
+a stub.
+
+`setRememberCredentials` is a real 01 service route. The checkbox persists immediately,
+including while signed out, and A1's `rc.account`/`rc.remember` store keeps OAuth/API-key
+credentials tab-only unless explicitly remembered. Browser tests cover remembered and
+unremembered reload, stale post-logout callbacks, insufficient scope, save failure/revoke,
+revoke failure warning, disabled storage/CSPRNG and failed core load.
+
+Fourteen redirect/startup unit cases were added (web unit 40 → 54), and eleven Chromium OAuth
+Playwright journeys passed 110/110 with the default four-worker command (`--repeat-each=10`;
+330 project-inapplicable cases skipped). The browser tests also prove an API-key takeover removes
+the pending OAuth callback without replacing the working session.

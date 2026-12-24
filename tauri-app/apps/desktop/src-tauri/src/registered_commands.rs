@@ -18,6 +18,8 @@ pub const COMMANDS: &[&str] = &[
     "availability_delete_span",
     "availability_resolve_span",
     "auth_connect_key",
+    "auth_oauth_start",
+    "auth_oauth_cancel",
     "auth_logout",
     "auth_replace_key",
 ];

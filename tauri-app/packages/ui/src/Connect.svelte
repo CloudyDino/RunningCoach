@@ -6,13 +6,16 @@
   let id = $state("");
   let remember = $state(false);
   let seededAuth = $state(false);
+  let observedRemember: boolean | undefined;
   let connecting = $state<Connection["method"]>();
   let error = $state("");
   let controller: AbortController | undefined;
   $effect(() => {
-    if (seededAuth) return;
-    id = auth?.ownerId ?? "";
-    remember = auth?.remember ?? false;
+    const nextRemember = auth?.remember ?? false;
+    if (observedRemember === nextRemember) return;
+    if (!seededAuth) id = auth?.ownerId ?? "";
+    remember = nextRemember;
+    observedRemember = nextRemember;
     seededAuth = true;
   });
   async function connect(method: Connection["method"]) {
@@ -23,6 +26,11 @@
     try { await services.signIn(method, remember, id, key, controller.signal); key = ""; }
     catch (e) { if (!controller.signal.aborted) error = (e as Error).message; }
     finally { connecting = undefined; }
+  }
+  async function persistRemember() {
+    const desired = remember;
+    try { await services.setRememberCredentials(desired); }
+    catch (e) { remember = !desired; error = (e as Error).message; }
   }
 </script>
 
@@ -44,10 +52,12 @@
     <label class="field">Your athlete id <input bind:value={id} placeholder="i123456" autocapitalize="off" /><small>Shown on the same intervals.icu page.</small></label>
     <button class="primary" disabled={!!connecting}>{connecting === "API key" ? "Connecting…" : "Connect"}</button>
     {#if chrome.capabilities.offersRemember}
-      <label class="choice"><input type="checkbox" bind:checked={remember} disabled={!!connecting} /> Remember me on this device</label>
+      <label class="choice"><input type="checkbox" bind:checked={remember} disabled={!!connecting}
+        onchange={() => void persistRemember()} /> Remember me on this device</label>
     {/if}
     <p class="notice muted">Coach other athletes? Add them by id in <strong>Settings → Athletes</strong> once you're connected.</p>
     {#if error || auth?.error}<p class="error" role="alert">{error || auth?.error}</p>{/if}
+    {#if auth?.oauthRevokeWarning}<p class="error" role="alert">{auth.oauthRevokeWarning}</p>{/if}
   </form>
 </main>
 

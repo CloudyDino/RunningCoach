@@ -26,6 +26,8 @@ use runningcoach_data::intervals_auth::{ApiCredentials, ConnectionStatus};
 use runningcoach_data::intervals_client::{IntervalsClient, BASE_URL};
 use runningcoach_data::maybe_send::BoxFuture;
 use runningcoach_data::native_transport::{NativePlatform, NativeTransport};
+use runningcoach_data::oauth_authorization::{OAuthAuthorization, OAUTH_CLIENT_ID};
+use runningcoach_data::oauth_pkce::{new_oauth_secret, oauth_authorize_url, pkce_s256_challenge};
 use runningcoach_data::pending_intent::PendingIntent;
 use runningcoach_data::preference_records::AppPreferences;
 use runningcoach_data::preferences_access::{
@@ -36,6 +38,7 @@ use runningcoach_data::transport_platform::{
     Transport, TransportFailure, TransportRequest, TransportResponse,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 pub const SESSION_STATE_EVENT: &str = "runningcoach:session-state";
 pub const SESSION_SNAPSHOT_SCHEMA: u32 = 1;
@@ -145,6 +148,10 @@ pub struct AuthSnapshotV1 {
     pub saving: bool,
     pub replacing_key: bool,
     pub logging_out: bool,
+    pub oauth_connecting: bool,
+    pub oauth: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oauth_revoke_warning: Option<String>,
     pub owner_id: String,
     pub remember: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -421,6 +428,27 @@ impl ConnectPlatform<AppSession> for DesktopConnectPlatform {
         ))
     }
 
+    fn revoke_oauth<'a>(
+        &'a self,
+        client: &'a IntervalsClient,
+    ) -> BoxFuture<'a, Result<(), runningcoach_data::intervals_api_exception::IntervalsApiException>>
+    {
+        Box::pin(async {
+            tokio::time::timeout(Duration::from_secs(3), client.revoke_oauth())
+                .await
+                .unwrap_or_else(|_| {
+                    Err(
+                        runningcoach_data::intervals_api_exception::IntervalsApiException::without_cause(
+                            "DELETE",
+                            "disconnect-app",
+                            None,
+                            "OAuth revocation timed out.".to_string(),
+                        ),
+                    )
+                })
+        })
+    }
+
     fn open_session(
         &self,
         client: Arc<IntervalsClient>,
@@ -565,6 +593,12 @@ struct RuntimeInner {
     recovery: Arc<RecoveryRouter>,
     credential_ports: Option<Arc<DesktopCredentialPorts<KeyringSecretStore>>>,
     sign_in: Arc<SignInHolder<AppSession>>,
+    oauth_attempt: Mutex<Option<OAuthAttempt>>,
+}
+
+struct OAuthAttempt {
+    id: String,
+    cancel: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -614,6 +648,7 @@ impl ApplicationRuntime {
                 recovery,
                 credential_ports,
                 sign_in: Arc::new(SignInHolder::new(platform)),
+                oauth_attempt: Mutex::new(None),
             }),
         }
     }
@@ -664,6 +699,7 @@ impl ApplicationRuntime {
         owner_id: String,
         key: String,
     ) -> Result<(), CommandErrorV1> {
+        self.cancel_current_oauth();
         let result = self
             .inner
             .sign_in
@@ -674,6 +710,148 @@ impl ApplicationRuntime {
             .await;
         self.sync_auth_graph();
         result.map_err(CommandErrorV1::auth)
+    }
+
+    pub async fn auth_oauth_start(&self, attempt_id: String) -> Result<(), CommandErrorV1> {
+        let attempt_id = attempt_id.trim().to_string();
+        if attempt_id.is_empty() {
+            return Err(CommandErrorV1::invalid_input(
+                "The OAuth attempt identity is required.",
+            ));
+        }
+        let (cancel, cancelled) = watch::channel(false);
+        {
+            let mut active = mutex_lock(&self.inner.oauth_attempt);
+            if active.is_some() {
+                return Err(CommandErrorV1::auth(AuthError::new(
+                    AuthErrorKind::Busy,
+                    "Another sign-in operation is already running.",
+                )));
+            }
+            *active = Some(OAuthAttempt {
+                id: attempt_id.clone(),
+                cancel,
+            });
+        }
+        let result = self.oauth_start_inner(cancelled).await;
+        let mut active = mutex_lock(&self.inner.oauth_attempt);
+        if active
+            .as_ref()
+            .is_some_and(|attempt| attempt.id == attempt_id)
+        {
+            *active = None;
+        }
+        self.sync_auth_graph();
+        result
+    }
+
+    async fn oauth_start_inner(
+        &self,
+        cancelled: watch::Receiver<bool>,
+    ) -> Result<(), CommandErrorV1> {
+        let client_id = option_env!("RUNNINGCOACH_OAUTH_CLIENT_ID").unwrap_or(OAUTH_CLIENT_ID);
+        if client_id.trim().is_empty() {
+            return Err(CommandErrorV1::invalid_input(
+                "OAuth is not configured in this build. Use an API key.",
+            ));
+        }
+        let generation = self
+            .inner
+            .sign_in
+            .begin_oauth()
+            .map_err(CommandErrorV1::auth)?;
+        self.publish();
+        let loopback = match crate::desktop_oauth::OAuthLoopback::bind().await {
+            Ok(loopback) => loopback,
+            Err(error) => {
+                let error = self
+                    .inner
+                    .sign_in
+                    .fail_oauth_attempt(generation, error.message());
+                return Err(CommandErrorV1::auth(error));
+            }
+        };
+        let verifier = new_oauth_secret().map_err(|_| {
+            let error = self.inner.sign_in.fail_oauth_attempt(
+                generation,
+                "The secure random generator is unavailable. Try again.",
+            );
+            CommandErrorV1::auth(error)
+        })?;
+        let state = new_oauth_secret().map_err(|_| {
+            let error = self.inner.sign_in.fail_oauth_attempt(
+                generation,
+                "The secure random generator is unavailable. Try again.",
+            );
+            CommandErrorV1::auth(error)
+        })?;
+        let redirect = loopback.redirect_uri().map_err(|error| {
+            let error = self
+                .inner
+                .sign_in
+                .fail_oauth_attempt(generation, error.message());
+            CommandErrorV1::auth(error)
+        })?;
+        let authorize = oauth_authorize_url(
+            client_id,
+            &redirect,
+            &state,
+            &pkce_s256_challenge(&verifier),
+        );
+        if open::that(authorize).is_err() {
+            let error = self
+                .inner
+                .sign_in
+                .fail_oauth_attempt(generation, "Could not open a browser for sign-in.");
+            return Err(CommandErrorV1::auth(error));
+        }
+        let code = match loopback.receive(&state, cancelled).await {
+            Ok(code) => code,
+            Err(error) => {
+                let error = self
+                    .inner
+                    .sign_in
+                    .fail_oauth_attempt(generation, error.message());
+                self.publish();
+                return Err(CommandErrorV1::auth(error));
+            }
+        };
+        let result = self
+            .inner
+            .sign_in
+            .finish_oauth_claimed(generation, OAuthAuthorization::new(code, verifier))
+            .await
+            .map_err(CommandErrorV1::auth);
+        self.publish();
+        result
+    }
+
+    pub fn auth_oauth_cancel(&self, attempt_id: String) -> Result<(), CommandErrorV1> {
+        let cancel = {
+            let active = mutex_lock(&self.inner.oauth_attempt);
+            active
+                .as_ref()
+                .filter(|attempt| attempt.id == attempt_id.trim())
+                .map(|attempt| attempt.cancel.clone())
+        };
+        if let Some(cancel) = cancel {
+            if self.inner.sign_in.cancel_oauth() {
+                let _ = cancel.send(true);
+                self.publish();
+            }
+        }
+        Ok(())
+    }
+
+    fn cancel_current_oauth(&self) {
+        let cancel = mutex_lock(&self.inner.oauth_attempt)
+            .as_ref()
+            .map(|attempt| attempt.cancel.clone());
+        if self.inner.sign_in.cancel_oauth() {
+            if let Some(cancel) = cancel {
+                let _ = cancel.send(true);
+            }
+        }
     }
 
     pub async fn auth_logout(&self, clear_local_data: bool) -> Result<(), CommandErrorV1> {
@@ -834,6 +1012,9 @@ impl ApplicationRuntime {
             saving: sign_in.saving,
             replacing_key: sign_in.replacing_key,
             logging_out: sign_in.logging_out,
+            oauth_connecting: sign_in.oauth_connecting,
+            oauth: sign_in.oauth,
+            oauth_revoke_warning: sign_in.oauth_revoke_warning.clone(),
             owner_id: sign_in.owner_id.clone(),
             remember: false,
             error: sign_in.error.as_ref().map(|error| error.message.clone()),
@@ -1025,6 +1206,8 @@ mod tests {
                     "saving": false,
                     "replacingKey": false,
                     "loggingOut": false,
+                    "oauthConnecting": false,
+                    "oauth": false,
                     "ownerId": "",
                     "remember": false,
                     "keyReplaced": false
