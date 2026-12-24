@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import Bars from "../components/Bars.svelte";
   import DateField from "../components/DateField.svelte";
   import Fitness from "../components/Fitness.svelte";
@@ -26,14 +26,28 @@
   // the draft is still there after a tab change.
   let draft = $state<PlanDraft>(untrack(() => structuredClone(session.generator.draft)));
   let draftRevision = $state(untrack(() => session.generator.draftRevision));
+  let selectionEpoch = $state(untrack(() => session.generator.selectionEpoch));
   let syncing = JSON.stringify(untrack(() => session.generator.draft));
+  let holderDraft = syncing;
+  let submittedDraft: string | undefined;
+  let saving: Promise<void> | undefined;
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const incoming = session.generator;
-    if (incoming.draftRevision !== draftRevision) {
-      draft = structuredClone(incoming.draft);
+    if (incoming.selectionEpoch !== selectionEpoch) {
+      selectionEpoch = incoming.selectionEpoch;
       draftRevision = incoming.draftRevision;
-      syncing = JSON.stringify(incoming.draft);
+      draft = structuredClone(incoming.draft);
+      holderDraft = syncing = JSON.stringify(incoming.draft);
+    } else if (incoming.draftRevision > draftRevision) {
+      const next = JSON.stringify(incoming.draft);
+      const current = JSON.stringify($state.snapshot(draft));
+      const preserveNewerLocalEdit = submittedDraft !== undefined && current !== submittedDraft;
+      draftRevision = incoming.draftRevision;
+      holderDraft = syncing = next;
+      if (!preserveNewerLocalEdit) {
+        draft = structuredClone(incoming.draft);
+      }
     }
   });
   $effect(() => {
@@ -42,13 +56,7 @@
     if (key === syncing) return;
     syncing = key;
     clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => {
-      untrack(() => void services.updateDraft({
-        revision: draftRevision,
-        selectionEpoch: session.generator.selectionEpoch,
-        draft: next,
-      }).catch(e => { formError = (e as Error).message; }));
-    }, 80);
+    draftTimer = setTimeout(() => { void saveDraft().catch(e => { formError = (e as Error).message; }); }, 80);
   });
   let modal = $state<"race" | "replace">();
   let result = $state<PlanReceipt>();
@@ -91,16 +99,37 @@
     draft.hardEfforts = draft.hardEfforts.includes(id) ? draft.hardEfforts.filter(r => r !== id) : [...draft.hardEfforts, id];
   }
   usePageHeader(() => ({ title: "New plan", context: `for ${athlete}`, tools: headerTools }));
+  async function saveDraft() {
+    if (saving) {
+      await saving;
+      return saveDraft();
+    }
+    saving = (async () => {
+      await tick();
+      while (true) {
+        const next = structuredClone($state.snapshot(draft)) as PlanDraft;
+        const key = JSON.stringify(next);
+        if (key === holderDraft) return;
+        submittedDraft = key;
+        await services.updateDraft({
+          revision: draftRevision,
+          selectionEpoch,
+          draft: next,
+        });
+        await tick();
+        if (JSON.stringify($state.snapshot(draft)) === holderDraft) return;
+      }
+    })();
+    try {
+      await saving;
+    } finally {
+      saving = undefined;
+      submittedDraft = undefined;
+    }
+  }
   async function flushDraft() {
     clearTimeout(draftTimer);
-    const next = $state.snapshot(draft) as PlanDraft;
-    if (JSON.stringify(next) === JSON.stringify(session.generator.draft)) return;
-    await services.updateDraft({
-      revision: draftRevision,
-      selectionEpoch: session.generator.selectionEpoch,
-      draft: next,
-    });
-    syncing = JSON.stringify(next);
+    await saveDraft();
   }
   async function handleWrite(write: () => Promise<PlanReceipt>) {
     formError = "";
