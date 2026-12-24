@@ -101,8 +101,67 @@ export interface CalendarEntry {
 }
 export interface CalendarDay { day: Day; outside: boolean; entries: CalendarEntry[]; spans: Span[] }
 export interface CalendarWeek { start: Day; days: CalendarDay[]; planned: number; done: number; count: number; doneCount: number; missed: number }
+export interface CalendarReadFolder { id: string; name: string; method: string | null }
+export interface CalendarReadFailure { code: string; message: string }
+export interface CalendarReadNotice { code: string; message: string }
+export interface CalendarReadRevision {
+  selectionEpoch: number; monthRequest: number; folderRequest: number; sourceRevision: number;
+}
+export interface CalendarReadWorkoutStep {
+  label: string | null; zone: string | null; durationSec: number | null; distanceM: number | null;
+  distanceUnit: string | null; pace: [number, number] | null; intensity: string;
+}
+export interface CalendarReadEvent {
+  id: string; category: string; day: Day; lastDay: Day; name: string;
+  planFolderId: string | null; planWorkoutId: string | null; description: string | null;
+  distanceM: number | null; distanceTargetM: number | null;
+  workoutDoc: { steps: CalendarReadWorkoutStep[] } | null;
+}
+export interface CalendarReadWorkout {
+  id: string; folderId: string; day: number; name: string; description: string | null;
+  workoutDoc: { steps: CalendarReadWorkoutStep[] } | null;
+}
+export interface CalendarReadActivity {
+  id: string; day: string; name: string | null; activityType: string | null; distanceM: number | null;
+  movingTimeSec: number | null; elapsedTimeSec: number | null; race: boolean;
+  pairedEventId: string | null; paceSecPerMi: number | null; averageHeartrate: number | null;
+  intervals: { kind: string; elapsedTimeSec: number; distanceM: number }[];
+}
+export interface CalendarReadEntry {
+  key: string | null; day: Day; title: string; status: string; zone: string | null; race: boolean;
+  plannedDistanceM: number | null; plannedTimeSec: number | null; deEmphasised: boolean; notApplied: boolean;
+  fromAppliedPlan: boolean; paceMissSecPerMi: number | null; event: CalendarReadEvent | null;
+  workout: CalendarReadWorkout | null; activity: CalendarReadActivity | null;
+}
+export interface CalendarReadSpan {
+  key: string; eventId: string; day: Day; first: Day; last: Day; kind: string; name: string;
+  note: string | null; availability: string; capSec: number | null; label: string; title: string; dates: string;
+  starts: boolean; ends: boolean; showsLabel: boolean;
+}
+export type CalendarReadSelection =
+  | { kind: "entry"; entry: CalendarReadEntry }
+  | { kind: "span"; span: CalendarReadSpan };
+export interface CalendarReadDay {
+  day: Day; inMonth: boolean; today: boolean; entries: CalendarReadEntry[]; spans: CalendarReadSpan[];
+}
+export interface CalendarReadWeek {
+  start: Day; days: CalendarReadDay[]; plannedDistanceM: number; doneDistanceM: number;
+  planned: number; done: number; missed: number;
+}
+export interface CalendarReadState {
+  schemaVersion: number; athleteId: string | null; today: Day | null; month: Day | null; folders: CalendarReadFolder[];
+  appliedFolderId: string | null; selectedFolderId: string | null; aligned: boolean; alignmentError: string | null;
+  weeks: CalendarReadWeek[]; selection: CalendarReadSelection | null; defaultSelection: CalendarReadSelection | null;
+  dismissed: boolean; loading: boolean; error: CalendarReadFailure | null; notices: CalendarReadNotice[];
+  revision: number; readRevision: CalendarReadRevision;
+}
 /** Kotlin CalendarState: the month shown, the plan folder picked, its weeks and the selected entry. */
-export interface CalendarState { month: Day; folderId: string; archived: boolean; weeks: CalendarWeek[]; selected?: CalendarEntry }
+export interface CalendarState {
+  month: Day; folderId: string; archived: boolean; weeks: CalendarWeek[]; selected?: CalendarEntry;
+  folders?: CalendarReadFolder[]; appliedFolderId?: string | null; selectedFolderId?: string | null;
+  loading?: boolean; error?: string; notices?: CalendarReadNotice[];
+  read?: CalendarReadState;
+}
 export interface WeekVolume { week: Day; before: number; after: number }
 export interface MoveReview {
   workout: Workout; target: Day; swap?: Workout; warnings: string[]; volumes: WeekVolume[];
@@ -233,6 +292,7 @@ export interface Unavailable extends ServiceFailure {
 export type AppEvent =
   | { type: "loading" }
   | { type: "state"; state: AppState }
+  | { type: "calendar"; calendar: CalendarReadState }
   | { type: "failure"; failure: ServiceFailure };
 export interface Services {
   subscribe(listener: (event: AppEvent) => void): () => void;

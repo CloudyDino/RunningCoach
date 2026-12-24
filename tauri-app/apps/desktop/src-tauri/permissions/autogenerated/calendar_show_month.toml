@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calendar-show-month"
+description = "Enables the calendar_show_month command without any pre-configured scope."
+commands.allow = ["calendar_show_month"]
+
+[[permission]]
+identifier = "deny-calendar-show-month"
+description = "Denies the calendar_show_month command without any pre-configured scope."
+commands.deny = ["calendar_show_month"]

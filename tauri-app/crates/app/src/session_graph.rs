@@ -67,6 +67,7 @@ pub struct SessionGraphSlots<
     Threshold = (),
     PlanDetails = (),
     Availability = (),
+    Calendar = (),
 > {
     pub analysis: ServiceSlot<Analysis>,
     pub moves: ServiceSlot<Moves>,
@@ -78,6 +79,7 @@ pub struct SessionGraphSlots<
     pub threshold: ServiceSlot<Threshold>,
     pub plan_details: ServiceSlot<PlanDetails>,
     pub availability: ServiceSlot<Availability>,
+    pub calendar: ServiceSlot<Calendar>,
 }
 
 impl<
@@ -91,6 +93,7 @@ impl<
         Threshold,
         PlanDetails,
         Availability,
+        Calendar,
     > Default
     for SessionGraphSlots<
         Analysis,
@@ -103,6 +106,7 @@ impl<
         Threshold,
         PlanDetails,
         Availability,
+        Calendar,
     >
 {
     fn default() -> Self {
@@ -117,6 +121,7 @@ impl<
             threshold: ServiceSlot::unavailable(),
             plan_details: ServiceSlot::unavailable(),
             availability: ServiceSlot::unavailable(),
+            calendar: ServiceSlot::unavailable(),
         }
     }
 }
@@ -171,6 +176,7 @@ mod tests {
         assert!(!slots.analysis.is_registered());
         assert!(!slots.plan_writer.is_registered());
         assert!(!slots.availability.is_registered());
+        assert!(!slots.calendar.is_registered());
 
         let registered = ServiceSlot::registered(Arc::new("typed".to_string()));
         assert_eq!(Some("typed"), registered.get().map(String::as_str));

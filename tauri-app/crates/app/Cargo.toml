@@ -27,4 +27,4 @@ flate2 = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 runningcoach-data = { path = "../data", features = ["native-transport"] }
 runningcoach-test-upstream = { path = "../test-upstream" }
-tokio = { version = "1", features = ["rt", "macros", "time"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time"] }

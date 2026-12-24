@@ -6,8 +6,13 @@ use std::sync::Arc;
 
 use js_sys::Function;
 use runningcoach_app::app_events::Unsubscribe;
+use runningcoach_app::calendar_holder::{
+    CalendarCommandErrorV1, CalendarHolder, CalendarSelectEntryRequestV1,
+    CalendarSelectFolderRequestV1, CalendarShowMonthRequestV1,
+};
+use runningcoach_app::calendar_state::{CalendarStateRevisionV1, CalendarStateV1};
 use runningcoach_app::connected_session::ConnectedSession;
-use runningcoach_app::session_graph::SessionGraph;
+use runningcoach_app::session_graph::{SessionGraph, SessionGraphSlots};
 use runningcoach_app::write_coordinator::WriteSubscription;
 use runningcoach_data::intervals_auth::ConnectionStatus;
 use runningcoach_data::maybe_send::BoxFuture;
@@ -16,6 +21,9 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 pub const SESSION_SNAPSHOT_SCHEMA: u32 = 1;
+
+type CalendarGraphSlots = SessionGraphSlots<(), (), (), (), (), (), (), (), (), (), CalendarHolder>;
+type CalendarGraph = SessionGraph<CalendarGraphSlots>;
 
 thread_local! {
     static SESSION_CORE: Rc<SessionCore> =
@@ -99,7 +107,7 @@ pub enum ConnectionStatusV1 {
     Offline,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshotV1 {
     pub schema_version: u32,
@@ -113,6 +121,7 @@ pub struct SessionSnapshotV1 {
     pub selection_epoch: Option<i64>,
     pub in_flight_athletes: Vec<String>,
     pub finished_writes: u64,
+    pub calendar: Option<CalendarStateV1>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,14 +286,14 @@ struct SessionSubscriptions {
 }
 
 struct SessionCore {
-    graph: RefCell<Option<Rc<SessionGraph>>>,
+    graph: RefCell<Option<Rc<CalendarGraph>>>,
     availability: RefCell<SessionAvailabilityV1>,
     subscriptions: RefCell<Option<SessionSubscriptions>>,
     revision: Cell<u64>,
     next_listener: Cell<u32>,
     listeners: RefCell<BTreeMap<u32, Function>>,
     disposed: Cell<bool>,
-    recovery: Rc<RecoveryRouter>,
+    recovery: RefCell<Rc<RecoveryRouter>>,
 }
 
 impl SessionCore {
@@ -297,12 +306,21 @@ impl SessionCore {
             next_listener: Cell::new(0),
             listeners: RefCell::new(BTreeMap::new()),
             disposed: Cell::new(false),
-            recovery,
+            recovery: RefCell::new(recovery),
         })
     }
 
     #[allow(clippy::arc_with_non_send_sync)]
-    fn attach_graph(self: &Rc<Self>, graph: Rc<SessionGraph>) {
+    fn attach_graph(self: &Rc<Self>, graph: Rc<CalendarGraph>) {
+        self.disposed.set(false);
+        if let Some(calendar) = graph.slots.calendar.get_shared() {
+            let weak = Rc::downgrade(self);
+            calendar.set_listener(move || {
+                if let Some(core) = weak.upgrade() {
+                    core.publish();
+                }
+            });
+        }
         *self.graph.borrow_mut() = Some(Rc::clone(&graph));
         *self.availability.borrow_mut() = SessionAvailabilityV1::Connected;
         let weak = Rc::downgrade(self);
@@ -346,6 +364,7 @@ impl SessionCore {
                 selection_epoch: Some(graph.session.reads.selection_epoch()),
                 in_flight_athletes: graph.writes.in_flight().into_iter().collect(),
                 finished_writes: graph.writes.finished_writes(),
+                calendar: graph.slots.calendar.get().map(CalendarHolder::snapshot),
             })
         } else {
             Ok(SessionSnapshotV1 {
@@ -360,6 +379,7 @@ impl SessionCore {
                 selection_epoch: None,
                 in_flight_athletes: Vec::new(),
                 finished_writes: 0,
+                calendar: None,
             })
         }
     }
@@ -380,6 +400,7 @@ impl SessionCore {
                     selection_epoch: None,
                     in_flight_athletes: Vec::new(),
                     finished_writes: 0,
+                    calendar: None,
                 });
         }
         self.revision.set(self.revision.get().wrapping_add(1));
@@ -422,6 +443,14 @@ impl SessionCore {
         self.subscriptions.borrow_mut().take();
     }
 
+    fn calendar(&self) -> Result<Arc<CalendarHolder>, CommandErrorV1> {
+        self.graph
+            .borrow()
+            .as_ref()
+            .and_then(|graph| graph.slots.calendar.get_shared())
+            .ok_or_else(CommandErrorV1::unavailable)
+    }
+
     async fn recover(
         &self,
         request: RecoverRequestV1,
@@ -429,7 +458,9 @@ impl SessionCore {
         if self.disposed.get() {
             return Err(CommandErrorV1::disposed());
         }
-        self.recovery.recover(request.clone()).await?;
+
+        let recovery = Rc::clone(&self.recovery.borrow());
+        recovery.recover(request.clone()).await?;
         let snapshot = self.publish();
         Ok(RecoveryReceiptV1 {
             pending_id: request.pending_id,
@@ -503,12 +534,18 @@ impl Default for SessionHandle {
 }
 
 impl SessionHandle {
-    pub fn from_graph(graph: Rc<SessionGraph>) -> Self {
-        Self::from_graph_with_recovery(graph, Rc::new(RecoveryRouter::default()))
+    pub fn from_graph(graph: Rc<CalendarGraph>) -> Self {
+        let core = SESSION_CORE.with(Rc::clone);
+        core.attach_graph(graph);
+        Self { core }
     }
 
-    pub fn from_graph_with_recovery(graph: Rc<SessionGraph>, recovery: Rc<RecoveryRouter>) -> Self {
-        let core = SessionCore::new(recovery);
+    pub fn from_graph_with_recovery(
+        graph: Rc<CalendarGraph>,
+        recovery: Rc<RecoveryRouter>,
+    ) -> Self {
+        let core = SESSION_CORE.with(Rc::clone);
+        *core.recovery.borrow_mut() = recovery;
         core.attach_graph(graph);
         Self { core }
     }
@@ -588,6 +625,86 @@ pub async fn session_recover(request: JsValue) -> Result<JsValue, JsValue> {
             serde_wasm_bindgen::to_value(&receipt).map_err(|_| CommandErrorV1::failed())
         })
         .map_err(export_error)
+}
+
+#[wasm_bindgen(js_name = calendarRefresh)]
+pub async fn calendar_refresh() -> Result<JsValue, JsValue> {
+    let calendar = SESSION_CORE
+        .with(|core| core.calendar())
+        .map_err(export_error)?;
+    calendar
+        .refresh_calendar()
+        .await
+        .map_err(export_calendar_error)
+        .and_then(|revision| {
+            serde_wasm_bindgen::to_value(&revision)
+                .map_err(|_| export_error(CommandErrorV1::failed()))
+        })
+}
+
+#[wasm_bindgen(js_name = calendarShowMonth)]
+pub async fn calendar_show_month(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: CalendarShowMonthRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_calendar_error(CalendarCommandErrorV1 {
+                code: "INVALID_INPUT".to_string(),
+                message: "The Calendar month request is invalid.".to_string(),
+            })
+        })?;
+    let calendar = SESSION_CORE
+        .with(|core| core.calendar())
+        .map_err(export_error)?;
+    calendar
+        .show_month(request)
+        .await
+        .map_err(export_calendar_error)
+        .and_then(encode_calendar_revision)
+}
+
+#[wasm_bindgen(js_name = calendarSelectFolder)]
+pub async fn calendar_select_folder(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: CalendarSelectFolderRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_calendar_error(CalendarCommandErrorV1 {
+                code: "INVALID_INPUT".to_string(),
+                message: "The Calendar folder request is invalid.".to_string(),
+            })
+        })?;
+    let calendar = SESSION_CORE
+        .with(|core| core.calendar())
+        .map_err(export_error)?;
+    calendar
+        .select_folder(request)
+        .await
+        .map_err(export_calendar_error)
+        .and_then(encode_calendar_revision)
+}
+
+#[wasm_bindgen(js_name = calendarSelectEntry)]
+pub async fn calendar_select_entry(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: CalendarSelectEntryRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_calendar_error(CalendarCommandErrorV1 {
+                code: "INVALID_INPUT".to_string(),
+                message: "The Calendar entry request is invalid.".to_string(),
+            })
+        })?;
+    let calendar = SESSION_CORE
+        .with(|core| core.calendar())
+        .map_err(export_error)?;
+    calendar
+        .select_entry(request)
+        .await
+        .map_err(export_calendar_error)
+        .and_then(encode_calendar_revision)
+}
+
+fn encode_calendar_revision(revision: CalendarStateRevisionV1) -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&revision).map_err(|_| export_error(CommandErrorV1::failed()))
+}
+
+fn export_calendar_error(error: CalendarCommandErrorV1) -> JsValue {
+    serde_wasm_bindgen::to_value(&error).unwrap_or_else(|_| JsValue::from_str(&error.message))
 }
 
 fn map_status(status: ConnectionStatus) -> ConnectionStatusV1 {
@@ -775,5 +892,29 @@ mod tests {
         )
         .unwrap();
         assert_eq!("UNSUPPORTED", error.code);
+    }
+
+    #[wasm_bindgen_test]
+    async fn calendar_exports_fail_closed_before_session_composition() {
+        let error: CommandErrorV1 = serde_wasm_bindgen::from_value(
+            calendar_refresh().await.expect_err("disconnected Calendar"),
+        )
+        .unwrap();
+        assert_eq!("UNAVAILABLE", error.code);
+
+        let invalid = Object::new();
+        Reflect::set(
+            &invalid,
+            &JsValue::from_str("month"),
+            &JsValue::from_f64(42.0),
+        )
+        .unwrap();
+        let error: CalendarCommandErrorV1 = serde_wasm_bindgen::from_value(
+            calendar_show_month(invalid.into())
+                .await
+                .expect_err("invalid month request"),
+        )
+        .unwrap();
+        assert_eq!("INVALID_INPUT", error.code);
     }
 }

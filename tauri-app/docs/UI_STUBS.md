@@ -128,3 +128,16 @@ render without domain calculations in the screen.
 Production `AdapterServices` stays unavailable until a concrete Plan read bridge is registered, so
 fixture data cannot reach desktop or web production. All Plan write members and Realign members
 remain 03-owned and unwired; the plan record/details codec remains wholly owned by batch 1b.
+
+## 2026-12-23 — Slice 04 B: Calendar read bridge
+
+The production desktop and web `Services` now route the 04-owned `showMonth`, `selectFolder` and
+`selectEntry` members to the real Calendar holder, with an internal `calendar_refresh` contribution
+in 00's refresh fan-out. Holder snapshots carry folders/method labels, read notices, metre-based
+month projections, opaque selection and revision scope; unavailable 03 records remain a typed plan
+settings notice rather than fabricated data.
+
+The Calendar Svelte screen still consumes its owned UI projection and fixture stub. Batch C will
+map the real read snapshot into the visible grid/agenda/drawer, fix the duration/unit differences,
+remove the Calendar read stub bodies, and add the Calendar read Playwright/screenshot assertions.
+No Calendar write route changed: 05-owned move/delete/span members remain unavailable.

@@ -40,7 +40,12 @@
     const dispose = services.subscribe(event => {
       if (event.type === "loading") loading = true;
       else if (event.type === "failure") { serviceFailure = event.failure; loading = false; }
-      else { session = event.state; serviceFailure = undefined; loading = false; ready = true; }
+      else if (event.type === "calendar") {
+        if (session) {
+          session = { ...session, calendar: { ...session.calendar, read: event.calendar } };
+          loading = false;
+        }
+      } else { session = event.state; serviceFailure = undefined; loading = false; ready = true; }
     });
     void refresh();
     const tick = setInterval(() => now = Date.now(), 60_000);

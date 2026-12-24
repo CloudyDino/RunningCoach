@@ -2342,3 +2342,32 @@ batches. Decisions:
   passes. Floating defaults and VDOT are compared as raw IEEE-754 bits; the fixture records its
   oracle `src` revision rather than Kotlin storage bytes.
 
+## 2026-12-23 — Slice 04 B: Calendar read holder and bridges
+
+- **The holder owns read generations and one committed source revision.** Separate refresh,
+  month and folder counters travel with the F3 connection/selection token. A result commits only
+  when that complete tuple is still current, so an old A→B→A response or month/folder response
+  cannot overwrite later data. State locks cover only snapshots and commits; every network and
+  preference read happens without a holder lock.
+- **Production reads are exactly F3 `AthleteReads`.** A month uses two event GET windows (the
+  365-day older-span range and the visible grid plus seven days), deduplicates them, caps activity
+  reads at athlete-local today and asks for intervals only for activities paired to returned
+  `WORKOUT` events. A detail failure retains the basic grid and becomes a notice.
+- **The 03 record codec remains unavailable.** The holder has an explicit
+  `CalendarPlanReads` seam, but production supplies no record/details reader until 03 1b. Direct
+  event/workout identities, activities and upstream spans remain readable; method, moved/deletion,
+  prior-origin and unapplied-record behavior cannot be inferred from titles or local fallback.
+  Scoped missing or unreadable preference state is a notice and does not hide the live month.
+- **Calendar has a Calendar-only snapshot, not a fabricated `AppState`.** Desktop and Wasm append
+  the versioned holder state to the F4 session snapshot. Commands publish `StateRevisionV1`;
+  `showMonth`, `selectFolder` and `selectEntry` remain the 04-owned Services members. The fourth
+  `calendar_refresh` route is internal to the 00 refresh contribution.
+- **Opaque keys and revisions are the 05 boundary.** Returned `SelectionKey` strings are parsed
+  only in their canonical tagged forms and resolved against the committed projection. Unknown
+  or stale keys are no-ops. `CalendarRevision` remains attached to the month projection and bridge
+  state for later stale-write checks.
+- **Verification:** 14 read-contract mirrors plus request, detail-failure and A→B→A generation
+  cases landed; the real `IntervalsClient` plus F1 native transport against F5b proves scoped GETs
+  and zero writes. The native loopback and both stale-guard selectors pass 100 consecutive loops
+  each. Calendar rendering, screenshot assertions and read-stub retirement remain batch C.
+

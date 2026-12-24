@@ -194,6 +194,32 @@ impl SelectionKey {
     pub fn opaque(&self) -> String {
         self.to_string()
     }
+
+    /// Parse only the exact canonical forms emitted by [`SelectionKey::opaque`].
+    pub fn parse_opaque(value: &str) -> Option<Self> {
+        let key = if let Some(id) = value.strip_prefix("event:") {
+            Self::Event(positive_id(id)?)
+        } else if let Some(value) = value.strip_prefix("workout:") {
+            let (workout_id, date) = value.split_once(':')?;
+            Self::Workout {
+                workout_id: positive_id(workout_id)?,
+                date: NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?,
+            }
+        } else if let Some(id) = value.strip_prefix("activity:") {
+            if id.is_empty() {
+                return None;
+            }
+            Self::Activity(id.to_string())
+        } else {
+            let id = value.strip_prefix("span:")?;
+            Self::Span(positive_id(id)?)
+        };
+        (key.opaque() == value).then_some(key)
+    }
+}
+
+fn positive_id(value: &str) -> Option<i64> {
+    value.parse().ok().filter(|id: &i64| *id > 0)
 }
 
 /// Dated workouts from the selected unapplied plan.
@@ -1532,5 +1558,32 @@ mod tests {
             1
         );
         assert_eq!(result.revision, revision);
+    }
+
+    #[test]
+    fn selection_keys_only_parse_their_exact_opaque_forms() {
+        let keys = [
+            SelectionKey::Event(42),
+            SelectionKey::Workout {
+                workout_id: 7,
+                date: d(2027, 3, 4),
+            },
+            SelectionKey::Activity("activity:with-separators".to_string()),
+            SelectionKey::Span(9),
+        ];
+        for key in keys {
+            assert_eq!(SelectionKey::parse_opaque(&key.opaque()), Some(key));
+        }
+        for invalid in [
+            "",
+            "event:1:extra",
+            "event:+1",
+            "workout:7:2027-03-4",
+            "workout:7:2027-03-04:extra",
+            "activity:",
+            "span:-1",
+        ] {
+            assert!(SelectionKey::parse_opaque(invalid).is_none(), "{invalid}");
+        }
     }
 }

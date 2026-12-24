@@ -5,6 +5,11 @@
 //! frontend grows: VDOT from a race, the pace zones one VDOT implies, decimal/pace/duration presentation, the race
 //! distance band, and plan-week counting. More commands land as the generator and rules engine are ported.
 
+use runningcoach_app::calendar_holder::{
+    CalendarCommandErrorV1, CalendarSelectEntryRequestV1, CalendarSelectFolderRequestV1,
+    CalendarShowMonthRequestV1,
+};
+use runningcoach_app::calendar_state::CalendarStateRevisionV1;
 use runningcoach_data::desktop_preferences_access::{
     DesktopCredentialPorts, DesktopPreferencesAccess,
 };
@@ -153,6 +158,43 @@ fn session_snapshot(
     Ok(runtime.snapshot())
 }
 
+#[tauri::command]
+async fn calendar_refresh(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+    runtime.calendar_refresh().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn calendar_show_month(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    month: String,
+) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+    runtime
+        .calendar_show_month(CalendarShowMonthRequestV1 { month })
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn calendar_select_folder(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    folder_id: Option<String>,
+) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+    runtime
+        .calendar_select_folder(CalendarSelectFolderRequestV1 { folder_id })
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn calendar_select_entry(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    key: Option<String>,
+) -> Result<CalendarStateRevisionV1, CalendarCommandErrorV1> {
+    runtime
+        .calendar_select_entry(CalendarSelectEntryRequestV1 { key })
+        .await
+}
+
 /// Resolve a stored pending operation server-side, then dispatch its registered recovery handler.
 #[tauri::command(rename_all = "camelCase")]
 async fn recover(
@@ -207,6 +249,10 @@ pub fn run() {
             format_pace,
             format_duration,
             session_snapshot,
+            calendar_refresh,
+            calendar_show_month,
+            calendar_select_folder,
+            calendar_select_entry,
             recover,
         ])
         .run(application_context())
@@ -291,7 +337,14 @@ mod tests {
     fn acl_denies_the_session_snapshot_to_an_unprivileged_window() {
         let app = tauri::test::mock_builder()
             .manage(ApplicationRuntime::disconnected())
-            .invoke_handler(tauri::generate_handler![session_snapshot, recover])
+            .invoke_handler(tauri::generate_handler![
+                session_snapshot,
+                calendar_refresh,
+                calendar_show_month,
+                calendar_select_folder,
+                calendar_select_entry,
+                recover
+            ])
             .build(application_context())
             .expect("test app");
         let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -301,8 +354,8 @@ mod tests {
             tauri::WebviewWindowBuilder::new(&app, "unprivileged", Default::default())
                 .build()
                 .unwrap();
-        let invoke = || tauri::webview::InvokeRequest {
-            cmd: "session_snapshot".into(),
+        let invoke = |cmd: &str| tauri::webview::InvokeRequest {
+            cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
             url: "tauri://localhost".parse().unwrap(),
@@ -311,17 +364,23 @@ mod tests {
             invoke_key: tauri::test::INVOKE_KEY.to_string(),
         };
 
-        let allowed = tauri::test::get_ipc_response(&main, invoke()).expect("main may snapshot");
+        let allowed = tauri::test::get_ipc_response(&main, invoke("session_snapshot"))
+            .expect("main may snapshot");
         assert_eq!(
             "disconnected",
             allowed.deserialize::<Value>().unwrap()["availability"]
         );
-        let denied = tauri::test::get_ipc_response(&unprivileged, invoke())
+        let denied = tauri::test::get_ipc_response(&unprivileged, invoke("session_snapshot"))
             .expect_err("an unprivileged window must be denied");
         let message = denied.to_string();
         assert!(
             message.contains("not allowed") || message.contains("denied"),
             "unexpected ACL response: {message}"
+        );
+        let calendar = tauri::test::get_ipc_response(&unprivileged, invoke("calendar_refresh"))
+            .expect_err("Calendar commands also require the main capability");
+        assert!(
+            calendar.to_string().contains("not allowed") || calendar.to_string().contains("denied")
         );
     }
 }

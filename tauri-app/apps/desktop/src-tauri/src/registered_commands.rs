@@ -8,5 +8,9 @@ pub const COMMANDS: &[&str] = &[
     "format_pace",
     "format_duration",
     "session_snapshot",
+    "calendar_refresh",
+    "calendar_show_month",
+    "calendar_select_folder",
+    "calendar_select_entry",
     "recover",
 ];
