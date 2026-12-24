@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./guard";
 
-async function open(page: Page, tab: "Calendar" | "Suggestions") {
+async function open(page: Page, tab: "Settings" | "Suggestions") {
   await page.goto("./");
   await expect(page.locator("main#main")).toHaveAttribute("aria-busy", "false");
   const item = page.getByRole("navigation", { name: "Main navigation" })
@@ -12,17 +12,18 @@ async function open(page: Page, tab: "Calendar" | "Suggestions") {
 }
 
 test("availability span create and report paths require ticket-backed fixture refs", async ({ page }) => {
-  await open(page, "Calendar");
-  await page.locator('[data-day="2026-12-21"]:visible')
-    .getByRole("button", { name: /^Mark time off/ }).click();
-  const editor = page.getByRole("complementary", { name: "Time off" });
+  await open(page, "Settings");
+  await page.getByRole("button", { name: "Add away period" }).click();
+  const editor = page.getByRole("dialog", { name: "Add away period" });
+  await editor.getByLabel("First day").fill("mon 21 dec 2026");
   await editor.getByLabel("Last day").fill("wed 23 dec 2026");
-  await editor.getByRole("radio", { name: "Limited" }).check();
+  await editor.getByLabel("Availability").selectOption("Limited");
   await editor.getByLabel("Max minutes per day").fill("45");
   await editor.getByLabel("Note").fill("Ticket-backed span");
   await editor.getByRole("button", { name: "Save" }).click();
-  await expect(page.locator('[data-day="2026-12-22"]:visible')
-    .getByRole("button", { name: /Holiday · Ticket-backed span.*limited to 45 min/ })).toBeVisible();
+  await expect(page.getByRole("button", {
+    name: "Edit holiday: Ticket-backed span",
+  })).toBeVisible();
 
   await open(page, "Suggestions");
   await page.getByRole("button", { name: "Report injury or illness" }).click();
