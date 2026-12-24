@@ -35,16 +35,16 @@ try {
       await nav.getByRole("button", { name: "Calendar" }).click();
       await page.locator('[data-day="2026-12-09"]:visible').getByRole("button", { name: /2 × 15 min T/ }).click();
       await capture("calendar-drawer", "1440-calendar-drawer");
-      await page.locator('[data-day="2026-12-10"]:visible').getByRole("button", { name: /Easy/ }).click();
-      await page.getByRole("button", { name: "Move to…" }).click();
-      await page.getByLabel("Move to").fill("Fri 11 Dec 2026");
-      await page.getByRole("heading", { name: /^(Move|Swap)$/ }).waitFor();
-      await capture("calendar-move", "1440-calendar-move-preview", 1200);
-      await page.getByRole("button", { name: "Cancel" }).click();
+      await capture("calendar-overlay", "960-calendar-overlay", 960, 960);
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.getByRole("button", { name: "Close workout details" }).click();
+      await page.locator('[data-day="2026-12-12"]:visible').getByRole("button", { name: /Family trip/ }).click();
+      await capture("calendar-availability");
     } else {
       await nav.getByRole("button", { name: "Calendar" }).click();
-      await page.getByRole("heading", { name: "December 2026" }).waitFor();
-      await capture("calendar", "1440-calendar");
+      await page.locator('[data-day="2026-12-02"]:visible').getByRole("button", { name: /2 × 15 min T/ }).click();
+      await capture("calendar-offtarget", "1440-calendar-offtarget");
+      await capture("calendar-duration");
     }
     await nav.getByRole("button", { name: "Plan", exact: true }).click();
     await page.getByRole("heading", { name: "Preview", exact: true }).waitFor();

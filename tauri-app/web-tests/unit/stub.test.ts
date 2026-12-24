@@ -181,7 +181,7 @@ describe("calendar and plan input", () => {
 });
 
 describe("holder state", () => {
-  it("keeps the plan draft, Suggestions filter and Calendar month per athlete", async () => {
+  it("keeps the plan draft and Suggestions filter per athlete", async () => {
     const w = world();
     await w.service.updateDraft({
       revision: w.current.generator.draftRevision,
@@ -189,13 +189,11 @@ describe("holder state", () => {
       draft: { ...w.current.generator.draft, name: "Kept draft" },
     });
     await w.service.setFilter("Receipts");
-    await w.service.showMonth("2027-02-01");
     await w.service.selectAthlete("i100002");
     expect(w.current.generator.draft.name).not.toBe("Kept draft");
     await w.service.selectAthlete("i100001");
     expect(w.current.generator.draft.name).toBe("Kept draft");
     expect(w.current.suggestions.filter).toBe("Receipts");
-    expect(w.current.calendar.month).toBe("2027-02-01");
   });
 
   it("reports calendar week totals in miles for the UI to convert", async () => {

@@ -246,7 +246,7 @@ export class AdapterServices implements Services {
   selectFolder = async (id: string): Promise<void> => {
     if (!this.calendarBridge) return this.unavailablePromise("selectFolder");
     try {
-      await this.calendarBridge.selectFolder({ folderId: id });
+      await this.calendarBridge.selectFolder({ folderId: id || null });
       this.accept(await this.bridge.snapshot());
     } catch (error) {
       throw scrubError(error, "selectFolder");

@@ -141,3 +141,22 @@ The Calendar Svelte screen still consumes its owned UI projection and fixture st
 map the real read snapshot into the visible grid/agenda/drawer, fix the duration/unit differences,
 remove the Calendar read stub bodies, and add the Calendar read Playwright/screenshot assertions.
 No Calendar write route changed: 05-owned move/delete/span members remain unavailable.
+
+## 2026-12-24 — Slice 04 C: real Calendar read projection
+
+The visible Calendar no longer consumes `calendarState` or `StubServices` read intents. Desktop
+and web fixture entries now drive `CalendarStateV1` through `AdapterServices`'s real 04 bridge,
+and `Calendar.svelte` projects only that read DTO. The old `StubServices` `showMonth`,
+`selectFolder` and `selectEntry` members reject as unavailable; their compatibility state
+remains fixture-only for unrelated screens.
+
+Workout/span detail, grid and agenda use real-shaped keys, metres, nullable duration, status,
+activity, structured-step and notice fields. Time rows appear only when a duration exists, and
+duration-only workouts use time in the chip instead of a fabricated distance. Move, delete and
+availability controls are disabled with an explicit “not available yet” explanation; the
+screen does not invoke 05 routes.
+
+Screenshot captures include `dark-1440-calendar-drawer`, `dark-960-calendar-overlay`,
+`light-1440-calendar-offtarget`, duration, availability and the Svelte-only dark phone agenda.
+Slice 10 must run `capture.mjs` with the complete Kotlin screenshot directory and retain the
+comparison output; this checkout only contains the two older Calendar documentation images.

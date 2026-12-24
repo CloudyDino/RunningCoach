@@ -96,12 +96,14 @@ describe("Services adapter", () => {
     await services.refresh();
     await services.showMonth("2027-03-01");
     await services.selectFolder("8");
+    await services.selectFolder("");
     await services.selectEntry("event:42");
     await services.selectEntry(null);
     expect(current).toHaveBeenCalledTimes(1);
     expect(calendar.refresh).toHaveBeenCalledTimes(1);
     expect(calendar.showMonth).toHaveBeenCalledWith({ month: "2027-03-01" });
     expect(calendar.selectFolder).toHaveBeenCalledWith({ folderId: "8" });
+    expect(calendar.selectFolder).toHaveBeenLastCalledWith({ folderId: null });
     expect(calendar.selectEntry).toHaveBeenNthCalledWith(1, { key: "event:42" });
     expect(calendar.selectEntry).toHaveBeenNthCalledWith(2, { key: null });
     expect(events).toContainEqual({

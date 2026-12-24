@@ -1,5 +1,5 @@
 import { mount } from "svelte";
-import { App, webChrome, StubServices, scenarioFromUrl } from "@runningcoach/ui";
+import { App, createFixtureServices, webChrome, scenarioFromUrl } from "@runningcoach/ui";
 import { startupRefusal } from "./startup";
 
 const refusal = startupRefusal();
@@ -18,6 +18,6 @@ if (refusal) {
 } else {
   mount(App, {
     target: document.body,
-    props: { chrome: webChrome, services: new StubServices(scenarioFromUrl(location.search)) },
+    props: { chrome: webChrome, services: createFixtureServices(scenarioFromUrl(location.search)) },
   });
 }

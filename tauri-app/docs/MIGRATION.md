@@ -501,6 +501,23 @@ F6b completes the F6a owner store's journal mutation and recovery seams:
 | `packages/ui` / `web-tests` | 39 unit; Playwright 112 passed, 10 skipped |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
+## 2026-12-24 — Calendar read batch C (slice 04)
+
+- `Calendar.svelte` renders the metre-based 04 B snapshot directly for both desktop and web:
+  responsive Monday–Sunday grid, phone agenda, Applied/not-applied picker state, month/Today
+  navigation, opaque workout/span selection, docked/overlay/sheet detail, loading/error/notices,
+  units, status, profile, notes, planned/done figures and live activity links.
+- Fixture `build:fixtures` entries compose the real `AdapterServices` Calendar bridge and retain
+  the legacy world only for unrelated slices. The 04-owned read members on `StubServices` now
+  reject as unavailable; 05/07 mutation controls are visible but disabled in Calendar.
+- `calendar-read.spec.ts` covers the adapter fixture path, grid, phone agenda, folder/month
+  changes, workout/span drawers, read states and axe. The repeated selector passed 60 times
+  across 5 repetitions (25 inapplicable skips); the full matrix passed 112 with 10 skips.
+- `capture.mjs` now captures the docked drawer, 960 px overlay, off-target, duration,
+  availability and phone-agenda states. The bundled repository does not contain the full
+  oracle screenshot set, so the image comparisons remain a slice 10 evidence task; the harness
+  records the exact capture names and references available to it.
+
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):
 

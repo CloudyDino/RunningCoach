@@ -1,6 +1,7 @@
 import { addDays, daysBetween, monthStart, weekStart } from "../dates";
 import type { Day } from "../dates";
 import { unitLabel } from "../format";
+import { UnavailableError } from "./adapter";
 import { affectedBy, FIXTURE_TODAY, defaults, fixtureAthlete, fixtureFitness, fixtureSuggestions, followsPercent, makePreview, roster } from "./fixtures";
 import { anchorOf, checkRaceResult, convertDraft, draftDefaults, generate, GOAL_MESSAGE, goalValid, HISTORY_WEEKS, validateDraft } from "./generator";
 import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestionsState, timeOffState, weekMiles } from "./projections";
@@ -11,7 +12,10 @@ import type {
   SuggestionFilter, SuggestionReview, RecoveryKind, Units,
 } from "./types";
 
-const scenarios: Scenario[] = ["default", "sign-in", "loading", "empty", "error", "pending", "locked", "no-plan"];
+const scenarios: Scenario[] = [
+  "default", "sign-in", "loading", "empty", "error", "pending", "locked", "no-plan",
+  "calendar-loading", "calendar-notice",
+];
 export function scenarioFromUrl(search: string): Scenario {
   const value = new URLSearchParams(search).get("scenario");
   return scenarios.find(s => s === value) ?? "default";
@@ -226,12 +230,15 @@ export class StubServices implements Services {
     });
   }
 
-  // BACKEND: CalendarHolder month navigation.
-  showMonth(month: Day) { return this.local(world => { world.month = monthStart(month); }); }
-  // BACKEND: CalendarHolder folder picker.
-  selectFolder(id: string) { return this.local(world => { world.folder = id; world.selected = null; }); }
-  // BACKEND: CalendarHolder selection.
-  selectEntry(key: string | null) { return this.local(world => { world.selected = key; }); }
+  showMonth(_month: Day): Promise<void> {
+    return Promise.reject(new UnavailableError("showMonth"));
+  }
+  selectFolder(_id: string): Promise<void> {
+    return Promise.reject(new UnavailableError("selectFolder"));
+  }
+  selectEntry(_key: string | null): Promise<void> {
+    return Promise.reject(new UnavailableError("selectEntry"));
+  }
 
   // BACKEND: runningcoach-domain MoveCheck and CalendarMoves.
   private moveCheck(workoutId: string, target: Day): MoveReview {

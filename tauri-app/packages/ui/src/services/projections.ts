@@ -185,7 +185,7 @@ export function weekMiles(workouts: Workout[], monday: Day, without?: string, mo
   }, 0);
 }
 
-// BACKEND: CalendarHolder's CalendarState over runningcoach-data calendar and activity reads.
+/** Fixture-only legacy projection. Production Calendar reads use the wired 04 bridge state. */
 export function calendarState(athlete: AthleteState, today: Day, month: Day, folder: string, selected: string | null): CalendarState {
   const { planId, archived, workouts } = folderWorkouts(athlete, folder);
   const runsByWorkout = new Map(athlete.runs.flatMap(run => run.workoutId ? [[run.workoutId, run]] as const : []));

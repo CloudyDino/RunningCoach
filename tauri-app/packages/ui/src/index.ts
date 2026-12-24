@@ -5,6 +5,7 @@ import "./theme.css";
 export { default as App } from "./App.svelte";
 export { desktopChrome, webChrome } from "./platform";
 export { StubServices, scenarioFromUrl } from "./services/stub";
+export { createFixtureServices } from "./services/fixtureCalendar";
 export { AdapterServices, AdapterError, UnavailableError, scrubError } from "./services/adapter";
 export type { CalendarBridge, PlanReadBridge, ScreenBridges } from "./services/adapter";
 export type { RefreshContribution, SessionBridge, SessionSnapshotV1, Unsubscribe } from "./services/adapter";

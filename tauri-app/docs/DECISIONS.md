@@ -2371,3 +2371,26 @@ batches. Decisions:
   and zero writes. The native loopback and both stale-guard selectors pass 100 consecutive loops
   each. Calendar rendering, screenshot assertions and read-stub retirement remain batch C.
 
+## 2026-12-24 — Slice 04 C: read-only Calendar surface
+
+- **The screen consumes the versioned read DTO, not a Svelte domain model.**
+  `calendarRead.ts` is presentation-only conversion from `CalendarStateV1` (metres, tagged
+  selection, nullable details and status strings) into Svelte row inputs. Selection stays opaque
+  on the round trip; the UI never reconstructs event/workout identities for a write.
+- **Production and fixture routes now share the adapter semantics.** Both fixture `test-main`
+  entry points subscribe through `AdapterServices`, and the 04-owned Calendar intents use a
+  real-shaped fixture `CalendarBridge`. `StubServices` rejects direct Calendar read intents.
+  05/07 mutation controls remain disabled and no production write route is enabled.
+- **Read detail is intentionally partial.** Method, moved/deleted and prior-origin details still
+  belong to the unavailable `CalendarPlanReads` seam. They render only from fields actually
+  present in the read snapshot; unavailable data is never inferred from titles or local state.
+- **Parity evidence:** the new `calendar-read.spec.ts` covers grid/agenda, folder and month
+  navigation, default/explicit detail, workout and span detail, loading/error/notice, metric
+  figures, unavailable actions and axe. It passed 60 times at `--repeat-each=5` (25
+  project-inapplicable skips), and the full matrix passed 112 with 10 skips. The old Calendar
+  move/delete/drag assertions were removed or replaced by explicit read-only disabled-state
+  assertions because those behaviours are owned by 05.
+- **Screenshot boundary:** `capture.mjs` captures the required 04 C states, but only two older
+  Calendar reference PNGs are present in this checkout. Slice 10 must run comparisons against
+  the archived complete Kotlin screenshot corpus.
+

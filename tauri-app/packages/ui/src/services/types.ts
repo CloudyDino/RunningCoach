@@ -7,7 +7,8 @@ export type Tab = "Dashboard" | "Calendar" | "Plan" | "Suggestions" | "Settings"
 export type Units = "Miles" | "Kilometres";
 export type Theme = "Match system" | "Light" | "Dark";
 export type FormDisplay = "Follow intervals.icu" | "Percent of fitness" | "Absolute";
-export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "pending" | "locked" | "no-plan";
+export type Scenario = "default" | "sign-in" | "loading" | "empty" | "error" | "pending" | "locked" | "no-plan"
+  | "calendar-loading" | "calendar-notice";
 export interface Preferences { units: Units; theme: Theme; form: FormDisplay; ceiling: number }
 export interface Athlete { id: string; name: string }
 export interface Connection { method: "OAuth" | "API key"; ownerId: string; remember: boolean }

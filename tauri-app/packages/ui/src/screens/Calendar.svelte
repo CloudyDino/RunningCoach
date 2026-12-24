@@ -1,240 +1,109 @@
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from "svelte";
-  import DateField from "../components/DateField.svelte";
+  import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import Profile from "../components/Profile.svelte";
   import Recovery from "../components/Recovery.svelte";
-  import SpanForm from "../components/SpanForm.svelte";
-  import { displayDate, monthLabel, monthStart, parseDay, shortDate, stepMonth, weekday, weekdays } from "../dates";
+  import { displayDate, monthLabel, monthStart, shortDate, stepMonth, weekday, weekdays } from "../dates";
   import type { Day } from "../dates";
-  import { distance, distanceIn, duration, paceRange, paceValue, unitLabel } from "../format";
+  import { distance, duration, paceValue, paceRange, unitLabel } from "../format";
   import { usePageHeader } from "../header.svelte";
+  import { projectCalendarRead } from "../services/calendarRead";
+  import type { CalendarViewEntry, CalendarViewWeek } from "../services/calendarRead";
+  import type { AppState, CalendarReadSpan, Services } from "../services/types";
   import { stepRows, zoneColor } from "../workoutSteps";
-  import type { AppState, CalendarEntry, DeleteReview, MoveReview, Run, Services, Span, WeekVolume, Workout } from "../services/types";
 
   let { session, services, shortcuts }: { session: AppState; services: Services; shortcuts: boolean } = $props();
-  const LOOSE_WARNINGS_NOTE = "These only warn; once saved, Suggestions lists what to change.";
-
-  const media = (query: string) => typeof matchMedia === "function" ? matchMedia(query) : undefined;
   let wide = $state(!!media("(min-width: 1180px)")?.matches);
-  let compact = $state(!!media("(max-width: 639px)")?.matches);
+  let agenda = $state<HTMLElement>();
+  let showText = $state(false);
+
+  const calendar = $derived(session.calendar);
+  const read = $derived(calendar.read);
+  const view = $derived(read ? projectCalendarRead(read) : null);
+  const today = $derived(view?.today ?? session.today);
+  const units = $derived(session.preferences.units);
+  const selection = $derived(view?.selection ?? null);
+  const shownSelection = $derived(wide || view?.explicitSelection ? selection : null);
+  const recovery = $derived(session.athlete.recovery.find(item => item.kind === "Calendar"));
+  const month = $derived(view?.month ?? calendar.month);
+
+  function media(query: string) {
+    return typeof matchMedia === "function" ? matchMedia(query) : undefined;
+  }
+
   onMount(() => {
-    const queries = [[media("(min-width: 1180px)"), (v: boolean) => wide = v], [media("(max-width: 639px)"), (v: boolean) => compact = v]] as const;
+    const queries = [
+      [media("(min-width: 1180px)"), (value: boolean) => wide = value],
+    ] as const;
     const stops = queries.map(([query, set]) => {
-      const listener = (e: MediaQueryListEvent) => set(e.matches);
+      const listener = (event: MediaQueryListEvent) => set(event.matches);
       query?.addEventListener("change", listener);
       return () => query?.removeEventListener("change", listener);
     });
-    // A long-press lifts a workout; once it has, the touch drags it rather than scrolling the agenda.
-    const hold = (e: TouchEvent) => { if (gesture?.active && e.cancelable) e.preventDefault(); };
-    window.addEventListener("touchmove", hold, { passive: false });
-    return () => { stops.forEach(stop => stop()); window.removeEventListener("touchmove", hold); };
+    return () => stops.forEach(stop => stop());
   });
-  let target = $state<string>(untrack(() => session.today));
-  let form = $state<"date" | "move" | "delete">();
-  let editor = $state<{ span?: Span; start: Day; end: Day }>();
-  let review = $state.raw<MoveReview>();
-  let removal = $state.raw<DeleteReview>();
-  let checking = $state(false);
-  let moved = $state("");
-  let deviation = $state(false);
-  let reason = $state("");
-  let receipt = $state("");
-  let error = $state("");
-  let showText = $state(false);
-  let gesture: { id: number; x: number; y: number; start: Day; workout?: string; active: boolean; timer?: ReturnType<typeof setTimeout> } | undefined;
-  let hover = $state<Day>();
-  let dragRange = $state<{ start: Day; end: Day }>();
-  let ignoreClickUntil = 0;
-  let agenda: HTMLElement;
-  const today = $derived(session.today);
-  const calendar = $derived(session.calendar);
-  const month = $derived(calendar.month);
-  const units = $derived(session.preferences.units);
-  const locked = $derived(!!session.lock);
-  const archived = $derived(calendar.archived);
-  const weeks = $derived(calendar.weeks);
-  const entry = $derived(calendar.selected);
-  const selected = $derived(entry?.key ?? "");
-  onMount(() => {
-    if (!wide || calendar.selected) return;
-    const first = weeks.flatMap(w => w.days).find(d => d.day === today)?.entries.find(e => e.workout);
-    if (first) void services.selectEntry(first.key);
-  });
-  const recovery = $derived(session.athlete.recovery.find(r => r.kind === "Calendar"));
-  const canEdit = $derived(!locked && !archived && !recovery);
-  const methodUnknown = $derived(!!entry?.methodUnknown);
-  const canChange = $derived(canEdit && !!entry?.workout && entry.status !== "Done" && !methodUnknown && !checking);
-  const marked = (day: Day) => {
-    const range = dragRange ?? (editor && !editor.span ? editor : undefined);
-    return !!range && range.start <= day && day <= range.end;
-  };
+
   usePageHeader(() => ({ title: monthLabel(month), leading: monthControls, actions: planPicker }));
-  onDestroy(() => clearTimeout(gesture?.timer));
 
-  const kindLabel = (e: CalendarEntry) => !e.workout ? "Run" : e.kind === "Race" ? "Race" : e.kind === "Threshold" ? "Threshold"
-    : e.kind === "Intervals" ? "Interval" : e.kind === "Strength" || !e.workout.planId ? "Workout" : "Easy";
-  const kindColor = (kind: Workout["kind"]) => kind === "Threshold" ? zoneColor.Threshold : kind === "Intervals" ? zoneColor.Interval
-    : kind === "Race" ? "var(--race-color)" : kind === "Strength" ? zoneColor.Rest : zoneColor.Easy;
-  const spanLabel = (span: Span) => `${span.kind === "Illness" ? "Sick" : span.kind === "Injury" ? "Injured" : span.kind}${span.note ? ` · ${span.note}` : ""}`;
-  const dayMonth = (day: Day) => `${weekdays[weekday(day)]} ${shortDate(day)}`;
-  const offTarget = (run?: Run) => run?.paceMiss ? `${Math.round(Math.abs(run.paceMiss) / (units === "Miles" ? 1 : 1.609344))} s/${unitLabel(units)} ${run.paceMiss < 0 ? "fast" : "slow"}` : undefined;
-  const meta = (e: CalendarEntry) => e.status === "Missed" ? "missed" : e.workout?.kind === "Strength" ? duration(e.workout.minutes)
-    : e.run ? distance(e.run.miles, units) : e.workout ? distance(e.workout.miles, units) : "";
-  const spokenHead = (e: CalendarEntry) => [dayMonth(e.day), kindLabel(e) !== e.title ? kindLabel(e) : undefined].filter(Boolean).join(", ");
-  const spokenTail = (e: CalendarEntry) => [e.status === "Missed" ? undefined : e.status === "Not in the plan" ? "done, not in the plan" : e.status.toLowerCase(),
-    offTarget(e.run) ? `off target, ${offTarget(e.run)}` : undefined, e.restricted && e.workout ? "on a restricted day" : undefined,
-    selected === e.key ? "selected" : undefined].filter(Boolean).join(", ");
-  const dayAction = (day: Day) => ["Mark time off", dayMonth(day), day === today ? "today" : undefined, marked(day) ? "marked" : undefined]
-    .filter(Boolean).join(", ");
-  const figure = (miles: number) => distanceIn(miles, units).toFixed(1);
+  const kindLabel = (entry: CalendarViewEntry) => entry.race ? "Race"
+    : entry.status === "NOTE" ? "Calendar note" : entry.status === "UNSHARED" ? "Activity"
+    : entry.zone === "Marathon" ? "Marathon" : entry.zone === "Sub-threshold" ? "Sub-threshold"
+    : entry.kind === "Threshold" ? "Threshold" : entry.kind === "Intervals" ? "Interval"
+    : entry.kind === "Strength" ? "Workout" : entry.status === "UNPLANNED" ? "Run" : "Easy";
+  const dayLabel = (day: Day) => `${weekdays[weekday(day)]} ${shortDate(day)}`;
+  const offTarget = (entry: CalendarViewEntry) => entry.paceMissSecPerMi
+    ? `${Math.round(Math.abs(entry.paceMissSecPerMi) / (units === "Miles" ? 1 : 1.609344))} s/${unitLabel(units)} ${entry.paceMissSecPerMi < 0 ? "fast" : "slow"}`
+    : undefined;
+  const meta = (entry: CalendarViewEntry) => {
+    if (entry.activity?.miles !== null && entry.activity?.miles !== undefined) return distance(entry.activity.miles, units);
+    if (entry.plannedMinutes !== null && entry.kind === "Strength") return duration(entry.plannedMinutes);
+    return entry.plannedMiles === null ? "" : distance(entry.plannedMiles, units);
+  };
+  const figure = (miles: number) => distance(miles, units);
+  const spanLabel = (span: CalendarReadSpan) => span.label;
+  const spanKind = (span: CalendarReadSpan) => span.kind.toLowerCase();
+  const chipSelected = (entry: CalendarViewEntry) => shownSelection?.kind === "entry" && shownSelection.entry.key === entry.key;
+  const statusTone = (entry: CalendarViewEntry) => entry.status === "COMPLETED" || entry.status === "UNPLANNED" ? "done"
+    : entry.status === "MISSED" ? "missed" : "planned";
 
-  function select(key: string | null) { void services.selectEntry(key); }
-  function chooseMonth(count: number) {
-    void services.showMonth(stepMonth(month, count));
-    dragRange = undefined;
+  function select(key: string | null) {
+    showText = false;
+    void services.selectEntry(key);
   }
   async function goToday() {
-    dragRange = undefined;
     await services.showMonth(monthStart(today));
-    const list = agenda;
-    requestAnimationFrame(() => list?.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() => agenda?.querySelector(`[data-day="${today}"]`)?.scrollIntoView({ block: "start" }));
   }
-  function close() { select(null); editor = undefined; }
   function shortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-      || document.querySelector("dialog[open]") || (event.target instanceof HTMLElement &&
-      event.target.closest("input, textarea, select, [contenteditable]"))) return;
-    // Escape closes the drawer wherever it lays over the month; the other keys are desktop shortcuts.
-    if (event.key === "Escape" && (entry || editor) && (shortcuts || !wide)) close();
-    else if (!shortcuts) return;
-    else if (event.key === "ArrowLeft") chooseMonth(-1);
-    else if (event.key === "ArrowRight") chooseMonth(1);
+      || document.querySelector("dialog[open]") || (event.target instanceof HTMLElement
+        && event.target.closest("input, textarea, select, [contenteditable]"))) return;
+    if (event.key === "Escape" && shownSelection && (shortcuts || !wide)) {
+      select(null);
+    } else if (!shortcuts) return;
+    else if (event.key === "ArrowLeft") void services.showMonth(stepMonth(month, -1));
+    else if (event.key === "ArrowRight") void services.showMonth(stepMonth(month, 1));
     else if (event.key.toLowerCase() === "t") void goToday();
     else return;
     event.preventDefault();
   }
-  function openEntry(key: string) {
-    if (performance.now() < ignoreClickUntil) return;
-    if (selected !== key) { form = undefined; moved = ""; }
-    select(key);
-    editor = undefined;
-    showText = false;
-    receipt = "";
-    error = "";
-  }
-  async function move(id: string, day: Day) {
-    error = "";
-    checking = true;
-    try {
-      const checked = await services.checkMove(id, day);
-      review = checked;
-      select(id);
-      moved = "";
-      editor = undefined;
-      deviation = false;
-      reason = "";
-      form = "move";
-    } catch (e) { error = (e as Error).message; }
-    finally { checking = false; }
-  }
-  function draggable(key?: string) {
-    if (!key) return true;
-    const item = weeks.flatMap(w => w.days).flatMap(d => d.entries).find(e => e.key === key);
-    return !!item?.workout && item.status !== "Done" && !item.methodUnknown;
-  }
-  function pointerDown(event: PointerEvent, day: Day, key?: string) {
-    if (!canEdit || !draggable(key) || !event.isPrimary || event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
-    const current = { id: event.pointerId, x: event.clientX, y: event.clientY, start: day, workout: key, active: false,
-      timer: undefined as ReturnType<typeof setTimeout> | undefined };
-    gesture = current;
-    if (event.pointerType !== "touch") event.currentTarget.setPointerCapture(event.pointerId);
-    else current.timer = setTimeout(() => {
-      if (gesture === current) { current.active = true; hover = day; }
-    }, 350);
-  }
-  function pointerMove(event: PointerEvent) {
-    if (!gesture || gesture.id !== event.pointerId) return;
-    if (!gesture.active && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 6) {
-      if (event.pointerType === "touch") { clearGesture(); return; }
-      gesture.active = true;
-    }
-    if (!gesture.active) return;
-    hover = hitDay(event) ?? hover;
-    if (!gesture.workout && hover) dragRange = hover < gesture.start ? { start: hover, end: gesture.start } : { start: gesture.start, end: hover };
-  }
-  function hitDay(event: PointerEvent) {
-    const value = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-day]")?.getAttribute("data-day");
-    return value ? parseDay(value) : null;
-  }
-  function clearGesture() {
-    clearTimeout(gesture?.timer);
-    gesture = undefined;
-    hover = undefined;
-    dragRange = undefined;
-  }
-  function pointerUp(event: PointerEvent) {
-    if (gesture?.id !== event.pointerId) return;
-    const { start, workout: id, active } = gesture;
-    const day = hitDay(event) ?? hover;
-    clearGesture();
-    if (!active || !day) return;
-    ignoreClickUntil = performance.now() + 250;
-    if (id) { if (day !== start) void move(id, day); }
-    else openEditor(undefined, day < start ? day : start, day < start ? start : day);
-  }
-  function openEditor(span?: Span, start: Day = today, end: Day = start) {
-    if (!canEdit) return;
-    editor = { span, start, end };
-    select(null);
-    receipt = "";
-  }
-  function clickDay(event: MouseEvent, day: Day) {
-    if (performance.now() < ignoreClickUntil) return;
-    if (event.target instanceof HTMLElement && event.target.closest("button:not(.date-number), a")) return;
-    openEditor(undefined, day);
-  }
-  function saveMove() {
-    if (!review) return;
-    const value = review;
-    error = "";
-    services.moveWorkout(value, deviation ? reason.trim() : undefined)
-      .then(() => { form = undefined; moved = value.workout.id; select(value.workout.id); })
-      .catch((e: Error) => error = e.message);
-  }
-  $effect(() => {
-    const day = parseDay(target);
-    const workout = entry?.workout;
-    if (form === "date" && day && workout && day !== workout.day) untrack(() => move(workout.id, day));
-  });
-  async function checkDelete(item: Workout) {
-    error = "";
-    checking = true;
-    try { removal = await services.checkDelete(item.id); form = "delete"; }
-    catch (e) { error = (e as Error).message; }
-    finally { checking = false; }
-  }
-  async function remove(item: Workout) {
-    error = "";
-    try { await services.deleteWorkout(item.id); receipt = "Workout deleted."; form = undefined; }
-    catch (e) { error = (e as Error).message; }
-  }
-  const volumeLine = (volume: WeekVolume) => `Week of ${dayMonth(volume.week)}: ${distance(volume.before, units)} → ${distance(volume.after, units)}`;
-  const moveSpan = (day: Day) => entry?.workout?.planId ? dayMonth(day) : displayDate(day);
 </script>
 
-<svelte:window onkeydown={shortcut} onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={clearGesture} />
+<svelte:window onkeydown={shortcut} />
 
 {#snippet monthControls()}
-  <button class="icon" aria-label="Previous month" title="Previous month" onclick={() => chooseMonth(-1)}><Icon name="Previous" /></button>
-  <button class="icon" aria-label="Next month" title="Next month" onclick={() => chooseMonth(1)}><Icon name="Next" /></button>
+  <button class="icon" aria-label="Previous month" title="Previous month" onclick={() => services.showMonth(stepMonth(month, -1))}><Icon name="Previous" /></button>
+  <button class="icon" aria-label="Next month" title="Next month" onclick={() => services.showMonth(stepMonth(month, 1))}><Icon name="Next" /></button>
   <button class="today-button" onclick={goToday}>Today</button>
 {/snippet}
+
 {#snippet planPicker()}
   <label class="plan-picker"><span>Plan</span>
-    <select value={calendar.folderId} onchange={(e) => void services.selectFolder(e.currentTarget.value)}>
-      <option value="none">No plan</option>
-      {#each session.athlete.plans as item (item.id)}<option value={item.id}>{item.name}{item.unknownMethod ? "" : ` · ${item.request.method}`}{item.id === session.athlete.appliedPlanId ? "" : " · Not applied"}</option>{/each}
+    <select value={read?.selectedFolderId ?? ""} onchange={(event) => services.selectFolder(event.currentTarget.value)}>
+      <option value="">No plan</option>
+      {#each read?.folders ?? [] as folder (folder.id)}
+        <option value={folder.id}>{folder.name}{folder.method ? ` · ${folder.method}` : ""}{folder.id === read?.appliedFolderId ? " · Applied" : " · Not applied"}</option>
+      {/each}
     </select>
   </label>
 {/snippet}
@@ -245,214 +114,180 @@
   {/each}
   <small class="legend-note">Tinted = done · outlined = planned · dashed = missed</small>
 </div>
-{#if recovery}<Recovery {recovery} {locked} {services} />{/if}
-{#if receipt}<p class="notice" role="status">{receipt}</p>{/if}
-{#if error && !form}<p class="notice error" role="alert">{error}</p>{/if}
 
-{#snippet chip(item: CalendarEntry)}
-  {const off = $derived(offTarget(item.run))}
-  <button class={["chip", item.status === "Done" || item.status === "Not in the plan" ? "done" : item.status === "Missed" ? "missed" : "planned",
-    { dimmed: item.restricted && !!item.workout && item.status !== "Done" }]}
-    style:--kind={kindColor(item.kind)} aria-pressed={selected === item.key}
-    title={[kindLabel(item), item.title, off].filter(Boolean).join(" · ")}
-    onclick={() => openEntry(item.key)} onpointerdown={(e) => pointerDown(e, item.day, item.workout ? item.key : "run")}>
+{#if recovery}<Recovery {recovery} locked={!!session.lock} {services} />{/if}
+{#if read?.loading}<p class="notice muted" role="status">Loading calendar…</p>{/if}
+{#if read?.error}<div class="notice row" role="alert"><span>{read.error.message}</span><button onclick={() => services.refresh()}>Refresh calendar</button></div>{/if}
+{#if read?.alignmentError}<p class="notice" role="status">{read.alignmentError}</p>{/if}
+{#each read?.notices ?? [] as notice (notice.code)}
+  <p class="notice" data-notice={notice.code} role="status">{notice.message}</p>
+{/each}
+
+{#snippet chip(entry: CalendarViewEntry)}
+  <button class={["chip", statusTone(entry), { dimmed: entry.restricted, unplanned: entry.status === "UNPLANNED" }]}
+    style:--kind={zoneColor[entry.zone]} aria-pressed={chipSelected(entry)}
+    title={[kindLabel(entry), entry.title, offTarget(entry)].filter(Boolean).join(" · ")}
+    onclick={() => select(entry.key)} disabled={!entry.key}>
     <span class="chip-dot" aria-hidden="true"></span>
     <span class="chip-text">
-      <span class="chip-title">{item.title}<span class="sr-only">, {spokenHead(item)},</span></span>
-      <span class="chip-meta"><span class="numeric">{meta(item)}</span>{#if spokenTail(item)}<span class="sr-only">, {spokenTail(item)}</span>{/if}
-        {#if item.status === "Done" || item.status === "Not in the plan"}<span class="check"><Icon name="Check" /></span>{/if}
-        {#if off}<span class="warn"><Icon name="Warning" /></span>{/if}</span>
+      <span class="chip-title">{entry.title}<span class="sr-only">, {dayLabel(entry.day)}, {kindLabel(entry)}</span></span>
+      <span class="chip-meta">
+        <span class="numeric">{meta(entry)}</span>
+        <span class="sr-only">, {entry.statusLabel}{offTarget(entry) ? `, off target, ${offTarget(entry)}` : ""}{entry.restricted ? ", on a restricted day" : ""}</span>
+        {#if entry.status === "COMPLETED" || entry.status === "UNPLANNED"}<span class="check"><Icon name="Check" /></span>{/if}
+        {#if offTarget(entry)}<span class="warn"><Icon name="Warning" /></span>{/if}
+      </span>
     </span>
   </button>
 {/snippet}
 
-{#snippet spanBars(entry: (typeof weeks)[number]["days"][number])}
-  {#each entry.spans as item (item.id)}
-    {const starts = $derived(item.start === entry.day)}
-    {const ends = $derived(item.end === entry.day)}
-    <button class={["span", { starts, ends, hatched: item.kind === "Away" }]} data-kind={item.kind}
-      aria-label={`${spanLabel(item)}, ${dayMonth(item.start)} – ${dayMonth(item.end)}${item.availability === "Limited" ? `, limited${item.cap ? ` to ${item.cap} min` : ""}` : ""}`}
-      title={`${spanLabel(item)} · ${dayMonth(item.start)} – ${dayMonth(item.end)}`}
-      onclick={() => openEditor(item, item.start, item.end)} disabled={!canEdit}>
-      {#if starts || weekday(entry.day) === 0}{spanLabel(item)}{/if}
+{#snippet spanBars(day: CalendarViewWeek["days"][number])}
+  {#each day.spans as span (span.key)}
+    <button class={["span", { starts: span.starts, ends: span.ends, hatched: spanKind(span) === "away" }]}
+      data-kind={spanKind(span)} aria-label={`${span.label}, ${span.dates}, ${span.availability}${span.capSec ? `, ${Math.round(span.capSec / 60)} min` : ""}`}
+      title={`${span.label} · ${span.dates}`} onclick={() => select(span.key)}>
+      {#if span.showsLabel}{spanLabel(span)}{/if}
     </button>
   {/each}
 {/snippet}
 
-{#snippet weekFigure(week: typeof weeks[number])}
-  {const showDone = $derived(week.done > 0 || week.planned === 0)}
-  <span class="week-figure"><strong>{figure(showDone ? week.done : week.planned)}</strong>
-    <small>{showDone && week.planned > 0 ? ` / ${figure(week.planned)} ${unitLabel(units)}` : showDone ? ` ${unitLabel(units)}` : ` ${unitLabel(units)} planned`}</small></span>
+{#snippet weekFigure(week: CalendarViewWeek)}
+  {const showDone = $derived(week.doneMiles > 0 || week.planned === 0)}
+  <span class="week-figure"><strong>{figure(showDone ? week.doneMiles : week.plannedMiles)}</strong>
+    <small>{showDone && week.plannedMiles > 0 ? ` / ${figure(week.plannedMiles)}` : showDone ? "" : " planned"}</small>
+  </span>
 {/snippet}
 
-<div class={["calendar-layout", { "has-drawer": !!entry || !!editor }]}>
-  <div class="calendar-grid" aria-label="Month calendar">
-    {#each [...weekdays, "Week"] as label (label)}<div class="calendar-column caption">{label}</div>{/each}
-    {#each weeks as week (week.start)}
-      <div class="week-strip">
-        <span class="caption">{shortDate(week.start)}</span>{@render weekFigure(week)}
-        {#if week.planned > 0}<span class="thin"><span style:width={`${Math.min(100, week.done / week.planned * 100)}%`}></span></span>{/if}
-        {#if week.missed}<span class="tag">{week.missed} missed</span>{/if}
-      </div>
-      {#each week.days as day (day.day)}
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class={{ "calendar-day": true, target: hover === day.day, marked: marked(day.day), today: day.day === today }} data-day={day.day}
-          data-outside={day.outside} onclick={(e) => clickDay(e, day.day)} onpointerdown={(e) => {
-            if (!(e.target instanceof HTMLElement) || !e.target.closest(".chip, .span")) pointerDown(e, day.day);
-          }}>
-          <button class="date-number" aria-label={dayAction(day.day)} aria-pressed={marked(day.day)} aria-current={day.day === today ? "date" : undefined}
-            onclick={() => openEditor(undefined, day.day)} disabled={!canEdit}>{Number(day.day.slice(-2))}</button>
-          {@render spanBars(day)}
-          {#each day.entries as item (item.key)}{@render chip(item)}{/each}
+{#if view}
+  <div class={["calendar-layout", { "has-drawer": !!shownSelection }]}>
+    <div class="calendar-grid" aria-label="Month calendar">
+      {#each [...weekdays, "Week"] as label (label)}<div class="calendar-column caption">{label}</div>{/each}
+      {#each view.weeks as week (week.start)}
+        <div class="week-strip">
+          <span class="caption">{shortDate(week.start)}–{shortDate(week.days.at(-1)!.day)}</span>{@render weekFigure(week)}
+          {#if week.plannedMiles > 0}<span class="thin"><span style:width={`${Math.min(100, week.doneMiles / week.plannedMiles * 100)}%`}></span></span>{/if}
+          {#if week.missed}<span class="tag">{week.missed} missed</span>{/if}
         </div>
-      {/each}
-      <div class="week-volume">
-        <p class="caption">{shortDate(week.start)}</p>
-        {@render weekFigure(week)}
-        {#if week.planned > 0}<span class="thin"><span style:width={`${Math.min(100, week.done / week.planned * 100)}%`}></span></span>{/if}
-        {#if week.missed}<span><span class="tag">{week.missed} missed</span></span>{/if}
-        {#if week.count}<small>{week.doneCount} of {week.count} done</small>
-        {:else if !week.done}<small class="faint">Rest week</small>{/if}
-      </div>
-    {/each}
-  </div>
-  <div class="agenda stack" bind:this={agenda} aria-label="Calendar agenda">
-    {#each weeks as week (week.start)}
-      <section class="stack agenda-week">
-        <div class="row agenda-head"><h3 class="caption">{shortDate(week.start)}</h3>{@render weekFigure(week)}
-          {#if week.planned > 0}<span class="thin short"><span style:width={`${Math.min(100, week.done / week.planned * 100)}%`}></span></span>{/if}
-          {#if week.missed}<span class="tag">{week.missed} missed</span>{:else if week.count}<small>{week.doneCount} of {week.count}</small>{/if}</div>
         {#each week.days as day (day.day)}
-          <div class={{ "agenda-day": true, target: hover === day.day, marked: marked(day.day) }} data-day={day.day}>
-            <button class="date-number agenda-date" aria-label={dayAction(day.day)} aria-current={day.day === today ? "date" : undefined}
-              onclick={() => openEditor(undefined, day.day)} onpointerdown={(e) => pointerDown(e, day.day)} disabled={!canEdit}>
-              {weekdays[weekday(day.day)]} {Number(day.day.slice(-2))}</button>
-            <div class="stack agenda-items">
-              {@render spanBars(day)}
-              {#each day.entries as item (item.key)}{@render chip(item)}{/each}
-              {#if !day.entries.length && !day.spans.length}<small class="muted">Rest</small>{/if}
-            </div>
+          <div class={{ "calendar-day": true, today: day.today }} data-day={day.day} data-outside={day.outside}>
+            <button class="date-number" disabled aria-label={day.today ? `${dayLabel(day.day)}, today` : dayLabel(day.day)}
+              aria-current={day.today ? "date" : undefined}>{Number(day.day.slice(-2))}</button>
+            {@render spanBars(day)}
+            {#each day.entries as entry, index (`${entry.key ?? index}`)}{@render chip(entry)}{/each}
           </div>
         {/each}
-      </section>
-    {/each}
-  </div>
-  <aside class="card stack drawer" aria-label={editor ? "Time off" : "Workout details"} data-open={!!entry || !!editor}>
-    {#if editor}
-      <div class="row spread"><p class="caption">{editor.span ? "Edit time off" : "Add to calendar"}</p>
-        <button class="ghost icon" aria-label="Close" onclick={() => editor = undefined}><Icon name="Close" /></button></div>
-      {#key editor.span?.id}
-        <SpanForm {services} span={editor.span} first={editor.start} last={editor.end} spans={session.athlete.spans} calendar
-          initialKind="Holiday" close={() => editor = undefined} />
-      {/key}
-    {:else if entry}
-      {const workout = $derived(entry.workout)}
-      {const run = $derived(entry.run)}
-      {const off = $derived(offTarget(run))}
-      <div class="row spread drawer-head">
-        <div><p class="caption">{dayMonth(entry.day)} · {kindLabel(entry)}</p><h2>{entry.title}</h2></div>
-        <button class="ghost icon" aria-label="Close workout details" onclick={() => select(null)}><Icon name="Close" /></button>
-      </div>
-      <div class="row tags">
-        <span class={["tag", { good: entry.status === "Done", bad: entry.status === "Missed" }]}>{entry.status}</span>
-        {#if off}<span class="tag warn-tag"><Icon name="Warning" /> {off}</span>{/if}
-      </div>
-      {#if workout && workout.kind !== "Strength" && workout.planId}<Profile kind={workout.kind} steps={workout.steps} />{/if}
-      {#if workout?.steps?.length}
-        <ul class="steps">{#each stepRows(workout.steps, units === "Kilometres") as row, i (i)}
-          <li><span class="chip-dot" style:background={zoneColor[row.zone]}></span><span class="grow">{row.text}</span>
-            {#if row.pace}<small class="numeric">{paceRange(row.pace, units)}</small>{/if}</li>
-        {/each}</ul>
-      {/if}
-      {#if workout}
-        {#if workout.steps?.length}
-          <div><button class="ghost" aria-expanded={showText} onclick={() => showText = !showText}>{showText ? "Hide workout text" : "Show workout text"}</button></div>
-          {#if showText}<p class="workout-text">{workout.notes || "No workout text."}</p>{/if}
-        {:else}<p class="workout-text">{workout.notes || "No workout text."}</p>{/if}
-      {/if}
-      <table class="figures">
-        <thead><tr><th></th><th scope="col" class="caption">Planned</th><th scope="col" class="caption">Done</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Distance</th><td class="numeric">{workout ? distance(workout.miles, units) : "–"}</td><td class="numeric">{run ? distance(run.miles, units) : "–"}</td></tr>
-          {#if workout?.planId || run}
-            <tr><th scope="row">Time</th><td class="numeric">{workout?.planId ? duration(workout.minutes) : "–"}</td><td class="numeric">{run ? `${duration(run.minutes)} elapsed` : "–"}</td></tr>
-          {/if}
-          {#if run}
-            <tr><th scope="row">Pace</th><td class="numeric">–</td><td class="numeric">{run.pace ? `${paceValue(run.pace, units)} /${unitLabel(units)}` : "–"}</td></tr>
-            <tr><th scope="row">Avg HR</th><td class="numeric">–</td><td class="numeric">{run.heartRate ? `${run.heartRate} bpm` : "–"}</td></tr>
-          {/if}
-        </tbody>
-      </table>
-      {#if entry.status === "Missed"}<p class="muted">Not completed by the end of its day.</p>{/if}
-      {#if workout?.deviation}<p class="notice">Deviation accepted: {workout.deviation}</p>{/if}
-      {#if run}<a class="ghost link" href={`https://intervals.icu/activities/${run.id}`} target="_blank" rel="noreferrer">Open in intervals.icu</a>{/if}
-      {#if workout && entry.movable}
-        {#if !workout.planId}<small>Calendar workout, not part of a plan</small>{/if}
-        <hr />
-        {#if form === "move" && review}
-          <section class="stack edit-check" aria-label={review.swap ? "Swap" : "Move"}>
-            <h3 class="caption">{review.swap ? "Swap" : "Move"}</h3>
-            <p>{review.workout.title}: {dayMonth(review.workout.day)} → {dayMonth(review.target)}</p>
-            {#if review.swap}<p>{review.swap.title}: {dayMonth(review.target)} → {dayMonth(review.workout.day)}</p>{/if}
-            {#each review.volumes as volume (volume.week)}<small>{volumeLine(volume)}</small>{/each}
-            {#if review.warnings.length}
-              <ul class="warning">{#each review.warnings as warning (warning)}<li>{warning}</li>{/each}</ul>
-              {#if review.loose}<small>{LOOSE_WARNINGS_NOTE}</small>
-              {:else}
-                <label class="choice"><input type="checkbox" bind:checked={deviation} /> Accept deviation</label>
-                <label class="field">Reason <textarea bind:value={reason} maxlength="200"></textarea><small>Why this move is right for you ({reason.length} of 200)</small></label>
-              {/if}
-            {:else}<p>No rule conflicts</p>{/if}
-            {#if error}<p role="alert" class="error">{error}</p>{/if}
-            <div class="row"><button class="primary" onclick={saveMove} disabled={!canEdit || (!review.loose && !!review.warnings.length && (!deviation || !reason.trim()))}>Save</button>
-              <button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
-          </section>
-        {:else if form === "date"}
-          <div class="stack">
-            {const range = $derived(entry.moveRange ?? { first: today, last: today })}
-            <DateField label="Move to" bind:value={target} min={range.first} max={range.last} openPicker={compact}
-              help={`${dayMonth(range.first)} to ${dayMonth(range.last)}`} refusal={(day) => day < today ? "Dates before today can't be changed." : `Choose a date from ${moveSpan(range.first)} to ${moveSpan(range.last)}.`} />
-            {#if checking}<p class="muted" role="status">Checking…</p>{/if}
-            {#if error}<p role="alert" class="error">{error}</p>{/if}
-            <div><button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
+        <div class="week-volume">
+          <p class="caption">{shortDate(week.start)}</p>{@render weekFigure(week)}
+          {#if week.plannedMiles > 0}<span class="thin"><span style:width={`${Math.min(100, week.doneMiles / week.plannedMiles * 100)}%`}></span></span>{/if}
+          {#if week.missed}<span class="tag">{week.missed} missed</span>{/if}
+          {#if week.planned}<small>{week.done} of {week.planned} done</small>{:else if !week.done}<small class="faint">Rest week</small>{/if}
+        </div>
+      {/each}
+    </div>
+
+    <div class="agenda stack" bind:this={agenda} aria-label="Calendar agenda">
+      {#each view.weeks as week (week.start)}
+        <section class="stack agenda-week" aria-label={`${displayDate(week.start)} week`}>
+          <div class="row agenda-head">
+            <h2 class="caption">{shortDate(week.start)}–{shortDate(week.days.at(-1)!.day)}</h2>{@render weekFigure(week)}
+            {#if week.plannedMiles > 0}<span class="thin short"><span style:width={`${Math.min(100, week.doneMiles / week.plannedMiles * 100)}%`}></span></span>{/if}
+            {#if week.missed}<span class="tag">{week.missed} missed</span>{:else if week.planned}<small>{week.done} of {week.planned}</small>{:else}<small>Rest week</small>{/if}
           </div>
-        {:else}
-          <div><button disabled={!canChange} onclick={() => { target = workout.day; error = ""; form = "date"; }}><Icon name="Calendar" /> Move to…</button></div>
-          {#if methodUnknown}<small>Choose this plan's method to move its workouts.</small>{/if}
-        {/if}
-        {#if form !== "move" && form !== "date"}
-          <hr />
-          {#if form === "delete" && removal}
-            <section class="stack edit-check" aria-label="Delete">
-              <h3 class="caption">Delete</h3>
-              <p>{workout.title}, {dayMonth(workout.day)}</p>
-              <small>{workout.planId ? "Deletes it from your calendar and the plan. Can't be undone." : "Deletes it from your calendar. Can't be undone."}</small>
-              {#if removal.volume}<small>{volumeLine(removal.volume)}</small>{/if}
-              {#each removal.problems as problem (problem)}<p class="warning">{problem}</p>{/each}
-              {#if workout.planId && !removal.problems.length}<p>No rule problems.</p>{/if}
-              {#if error}<p role="alert" class="error">{error}</p>{/if}
-              <div class="row"><button class="danger-filled" onclick={() => remove(workout)} disabled={!canEdit}>Delete</button>
-                <button class="ghost" onclick={() => form = undefined}>Cancel</button></div>
-            </section>
-          {:else}
-            <div><button class="danger-button" disabled={!canChange} onclick={() => checkDelete(workout)}>Delete workout</button></div>
-            {#if methodUnknown}<small>Choose this plan's method to delete its workouts.</small>{/if}
-          {/if}
-        {/if}
-        {#if archived}<small>Apply this plan before editing its calendar workouts.</small>{/if}
+          {#each week.days as day (day.day)}
+            <div class={{ "agenda-day": true, today: day.today }} data-day={day.day}>
+              <span class="date-number agenda-date" aria-current={day.today ? "date" : undefined}>{weekdays[weekday(day.day)]} {Number(day.day.slice(-2))}</span>
+              <div class="stack agenda-items">
+                {@render spanBars(day)}
+                {#each day.entries as entry, index (`${entry.key ?? index}`)}{@render chip(entry)}{/each}
+                {#if !day.entries.length && !day.spans.length}<small class="muted">Rest</small>{/if}
+              </div>
+            </div>
+          {/each}
+        </section>
+      {/each}
+    </div>
+
+    <aside class="card stack drawer" aria-label={shownSelection?.kind === "span" ? "Span details" : "Workout details"} data-open={!!shownSelection}>
+      {#if shownSelection?.kind === "entry"}
+        {@render workoutDetails(shownSelection.entry)}
+      {:else if shownSelection?.kind === "span"}
+        {@render spanDetails(shownSelection.span)}
+      {:else}
+        <p class="caption">Workout</p><p class="muted">Select a workout to see its steps and how it went.</p>
       {/if}
-      {#if moved === workout?.id}<p class="receipt" role="status"><Icon name="Check" /> Moved and verified.</p>{/if}
-    {:else}
-      <p class="caption">Workout</p><p class="muted">Select a workout to see its steps and how it went.</p>
-    {/if}
-  </aside>
-</div>
-{#if (entry || editor) && !wide}<button class="scrim" aria-label="Close details" tabindex="-1" onclick={close}></button>{/if}
+    </aside>
+  </div>
+{:else if !read?.error && !read?.loading}
+  <p class="notice muted">The calendar has no readable month yet. Refresh to try again.</p>
+{/if}
+
+{#snippet workoutDetails(entry: CalendarViewEntry)}
+  <div class="row spread drawer-head">
+    <div><p class="caption">{dayLabel(entry.day)} · {kindLabel(entry)}</p><h2>{entry.title}</h2></div>
+    <button class="ghost icon" aria-label="Close workout details" onclick={() => select(null)}><Icon name="Close" /></button>
+  </div>
+  <div class="row tags">
+    <span class={["tag", { good: entry.status === "COMPLETED", bad: entry.status === "MISSED" }]}>{entry.statusLabel}</span>
+    {#if entry.fromAppliedPlan}<span class="tag">From applied plan</span>{/if}
+    {#if offTarget(entry)}<span class="tag warn-tag"><Icon name="Warning" /> {offTarget(entry)}</span>{/if}
+  </div>
+  {#if entry.steps.length}
+    <Profile kind={entry.kind} steps={entry.steps} />
+    <ul class="steps">
+      {#each stepRows(entry.steps, units === "Kilometres") as row, index (index)}
+        <li><span class="chip-dot" style:background={zoneColor[row.zone]}></span><span class="grow">{row.text}</span>
+          {#if row.pace}<small class="numeric">{paceRange(row.pace, units)}</small>{/if}</li>
+      {/each}
+    </ul>
+  {/if}
+  {#if entry.description}
+    <div><button class="ghost" aria-expanded={showText} onclick={() => showText = !showText}>{showText ? "Hide workout text" : "Show workout text"}</button></div>
+    {#if showText || !entry.steps.length}<p class="workout-text">{entry.description}</p>{/if}
+  {/if}
+  <table class="figures">
+    <thead><tr><th></th><th scope="col" class="caption">Planned</th><th scope="col" class="caption">Done</th></tr></thead>
+    <tbody>
+      {#if entry.plannedMiles !== null || entry.activity?.miles != null}
+        <tr><th scope="row">Distance</th><td class="numeric">{entry.plannedMiles === null ? "–" : distance(entry.plannedMiles, units)}</td><td class="numeric">{entry.activity?.miles == null ? "–" : distance(entry.activity.miles, units)}</td></tr>
+      {/if}
+      {#if entry.plannedMinutes !== null || entry.activity}
+        <tr><th scope="row">Time</th><td class="numeric">{entry.plannedMinutes === null ? "–" : duration(entry.plannedMinutes)}</td><td class="numeric">{entry.activity?.elapsedMinutes == null ? "–" : `${duration(entry.activity.elapsedMinutes)} elapsed`}</td></tr>
+      {/if}
+      {#if entry.activity}
+        <tr><th scope="row">Moving time</th><td class="numeric">–</td><td class="numeric">{entry.activity.movingMinutes == null ? "–" : duration(entry.activity.movingMinutes)}</td></tr>
+        <tr><th scope="row">Pace</th><td class="numeric">–</td><td class="numeric">{entry.activity.paceSecPerMi == null ? "–" : `${paceValue(entry.activity.paceSecPerMi, units)} /${unitLabel(units)}`}</td></tr>
+        <tr><th scope="row">Avg HR</th><td class="numeric">–</td><td class="numeric">{entry.activity.heartRate == null ? "–" : `${Math.round(entry.activity.heartRate)} bpm`}</td></tr>
+      {/if}
+    </tbody>
+  </table>
+  {#if entry.status === "MISSED"}<p class="muted">Not completed by the end of its day.</p>{/if}
+  {#if entry.status === "EXCUSED"}<p class="muted">Excused: this workout was replaced and a restricting span covered the original day.</p>{/if}
+  {#if entry.status === "UNSHARED"}<p class="muted">This activity is not a readable shared run.</p>{/if}
+  {#if entry.activity}<a class="ghost link" href={`https://intervals.icu/activities/${entry.activity.id}`} target="_blank" rel="noreferrer">Open in intervals.icu</a>{/if}
+  <hr />
+  <div class="row">
+    <button disabled><Icon name="Calendar" /> Move to…</button>
+    <button class="danger-button" disabled>Delete workout</button>
+  </div>
+  <small>Calendar changes are not available yet.</small>
+{/snippet}
+
+{#snippet spanDetails(span: CalendarReadSpan)}
+  <div class="row spread drawer-head">
+    <div><p class="caption">{spanKind(span)}</p><h2>{span.title}</h2></div>
+    <button class="ghost icon" aria-label="Close span details" onclick={() => select(null)}><Icon name="Close" /></button>
+  </div>
+  <p>{span.dates}</p>
+  <p>{span.availability}{span.capSec ? ` · ${Math.round(span.capSec / 60)} min` : ""}</p>
+  {#if span.note}<p>{span.note}</p>{/if}
+  <hr />
+  <div class="row"><button disabled>Edit</button><button class="danger-button" disabled>Delete</button></div>
+  <small>Availability changes are not available yet.</small>
+{/snippet}
+
+{#if shownSelection && !wide}<button class="scrim" aria-label="Close details" tabindex="-1" onclick={() => select(null)}></button>{/if}
 
 <style>
-  .edit-check p { margin: 0; }
-  .danger-filled { background: var(--danger); border-color: var(--danger); color: var(--page); font-weight: 650; }
-  .receipt { display: flex; align-items: center; gap: 6px; color: var(--good); margin: 0; }
   :global(.page-heading) .today-button { font-weight: 650; }
   .plan-picker { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; padding-left: 12px; background: var(--panel); }
   .plan-picker span { color: var(--secondary); }
@@ -472,10 +307,8 @@
   .thin > span { display: block; height: 100%; background: var(--cyan); border-radius: 2px; }
   .thin.short { width: 90px; }
   .faint { opacity: .6; }
-  .calendar-day { background: var(--panel); min-height: 112px; padding: 6px 5px; display: grid; align-content: start; gap: 4px; min-width: 0; cursor: default; }
+  .calendar-day { background: var(--panel); min-height: 112px; padding: 6px 5px; display: grid; align-content: start; gap: 4px; min-width: 0; }
   .calendar-day.today { background: color-mix(in srgb, var(--active) 70%, var(--panel)); }
-  .calendar-day.target, .agenda-day.target { outline: 1px solid var(--accent); outline-offset: -1px; }
-  .calendar-day.marked, .agenda-day.marked { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
   .date-number { justify-self: start; min-height: 0; min-width: 24px; height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--secondary); font-size: .84rem; border-radius: 12px; }
   .date-number:disabled { opacity: 1; }
   .date-number[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
@@ -500,12 +333,11 @@
   .warn, .warn-tag { color: var(--warning); }
   .span { min-height: 24px; padding: 3px 7px; border: 0; border-radius: 0; text-align: left; font-size: .8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline: -5px;
     background: color-mix(in srgb, var(--span, var(--away)) 32%, var(--panel)); color: var(--ink); }
-  .span:disabled { opacity: 1; }
   .span.starts { border-top-left-radius: 7px; border-bottom-left-radius: 7px; margin-left: 0; }
   .span.ends { border-top-right-radius: 7px; border-bottom-right-radius: 7px; margin-right: 0; }
   .span.hatched { background-image: repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--away) 45%, transparent) 4px 6px); }
-  .span[data-kind="Illness"] { --span: var(--illness); }
-  .span[data-kind="Injury"] { --span: var(--injury); }
+  .span[data-kind="sick"] { --span: var(--illness); }
+  .span[data-kind="injured"] { --span: var(--injury); }
   .drawer { position: sticky; top: 16px; }
   .drawer-head h2 { font-size: 1.25rem; }
   .tags .good { background: color-mix(in srgb, var(--good) 18%, var(--panel)); color: var(--good); }
@@ -533,7 +365,7 @@
     .scrim, .scrim:hover:not(:disabled) { display: block; position: fixed; inset: 0; z-index: 1; background: #05050c66; border: 0; border-radius: 0; }
     .legend-note { display: none; }
   }
-  @media (max-width: 599px) {
+  @media (max-width: 639px) {
     .calendar-grid { display: none; }
     .agenda { display: grid; gap: 14px; }
     .agenda-head { gap: 10px; }
