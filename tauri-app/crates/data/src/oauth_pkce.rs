@@ -9,8 +9,8 @@ pub const OAUTH_AUTHORIZE_URL: &str = "https://intervals.icu/oauth/authorize";
 
 /// A new unpredictable 256-bit value, base64url without padding: a PKCE verifier (RFC 7636 §4.1)
 /// or an OAuth state.
-pub fn new_oauth_secret() -> String {
-    base64url_encode(&secure_random_bytes(32))
+pub fn new_oauth_secret() -> Result<String, getrandom::Error> {
+    secure_random_bytes(32).map(|bytes| base64url_encode(&bytes))
 }
 
 /// The S256 code challenge of `verifier` (RFC 7636 §4.2).
@@ -45,10 +45,10 @@ pub fn oauth_authorize_url(
 /// back to a weaker one. Kotlin's `secureRandomBytes` is `expect`/`actual` (SecureRandom on
 /// desktop, `crypto.getRandomValues` on web); `getrandom` is the same seam on every Rust target,
 /// so this is a pure function (DECISIONS batch 37).
-pub fn secure_random_bytes(size: usize) -> Vec<u8> {
+pub fn secure_random_bytes(size: usize) -> Result<Vec<u8>, getrandom::Error> {
     let mut bytes = vec![0u8; size];
-    getrandom::fill(&mut bytes).expect("the platform CSPRNG is available on every target");
-    bytes
+    getrandom::fill(&mut bytes)?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -68,7 +68,9 @@ mod tests {
     #[test]
     fn secrets_are_256_bit_url_safe_and_distinct() {
         // OAuthPkceTest.`secretsAre256BitUrlSafeAndDistinct`
-        let values: Vec<String> = (0..20).map(|_| new_oauth_secret()).collect();
+        let values: Vec<String> = (0..20)
+            .map(|_| new_oauth_secret().expect("CSPRNG"))
+            .collect();
         assert!(
             values.iter().all(|v| v.len() == 43
                 && v.chars()
@@ -102,7 +104,7 @@ mod tests {
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             pkce_s256_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
         );
-        let first = new_oauth_secret();
+        let first = new_oauth_secret().expect("CSPRNG");
         assert!(
             first.len() == 43
                 && first
@@ -110,7 +112,7 @@ mod tests {
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
             "{first}"
         );
-        assert_ne!(first, new_oauth_secret());
+        assert_ne!(first, new_oauth_secret().expect("CSPRNG"));
     }
 
     #[test]

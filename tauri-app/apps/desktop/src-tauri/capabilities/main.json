@@ -23,6 +23,8 @@
     "allow-availability-delete-span",
     "allow-availability-resolve-span",
     "allow-auth-connect-key",
+    "allow-auth-oauth-start",
+    "allow-auth-oauth-cancel",
     "allow-auth-logout",
     "allow-auth-replace-key",
     "core:event:allow-listen",

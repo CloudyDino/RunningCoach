@@ -205,3 +205,11 @@ A1 sign-in parameter, athlete lookup/add/remove/switch and Athlete summaries rem
 work; the Athletes row is still pending. The real A1 Playwright build is separate again
 (`wasm-test`) and uses generated Wasm plus the synthetic loopback provider rather than
 `StubServices`.
+
+## 2026-12-24 — Slice 01 A2: desktop OAuth is real
+
+The desktop production `OAuth` form route now uses the trusted Rust loopback opener,
+`SignInHolder::finish_oauth`, the real `IntervalsClient` exchange/profile calls and Tauri's
+allowlisted start/cancel commands. The web OAuth route and remembered startup behavior remain
+explicitly unavailable until A3. Fixture OAuth still exists only in the fixture Vite entry;
+neither production entry can fall through to it.

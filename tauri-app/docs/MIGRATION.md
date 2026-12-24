@@ -758,3 +758,25 @@ keep/clear and pending-clear refusal. It passed in the focused gate and full 106
 suite; the full set passed 100 repetitions (600 cases), and the three logout/clear cases passed
 another 100 repetitions (300 cases) after final clear-rollback hardening. Real-provider evidence,
 OAuth and the pinned combined journey remain owned by later slices.
+
+### Slice 01 A2 — OAuth core and desktop loopback (2026-12-24)
+
+`SignInHolder` now owns the transport-neutral OAuth finish: the code is exchanged exactly once,
+all requested scopes are checked (with WRITE satisfying READ), the provider owner is verified
+with Bearer credentials, and A1's credential/account commit publishes one OAuth session. State
+and verifier generation are independent and fallible. API-key takeover and cancellation are
+accepted only before the durable credential commit; a delivered token that was not handed off
+is revoked best effort and revoke failure remains visible.
+
+The desktop adapter binds one IPv4-only `127.0.0.1` listener for the exact registered root
+redirect, ignores malformed callbacks, closes on success/denial/cancel/timeout, and opens the
+authorize URL only from trusted Rust. `auth_oauth_start` and `auth_oauth_cancel` are registered
+with Tauri ACL; stale attempt IDs cannot cancel a newer attempt. A native test drives the real
+fake authorize/approve page, the loopback callback, one-use exchange, Bearer profile verification
+and revoke. No webview shell/opener permission is exposed.
+
+**09/10 release checklist for OAuth.** On an owner-approved staging environment, verify
+desktop loopback OAuth and the exact Pages callback, an authenticated owner/allowed coached
+read, API-key fallback, revoke/logout and signed-out restart. Record date, platform, browser/OS,
+route and pass/block only; never record identities, credentials, tokens or callback URLs. A missing
+approved environment is `blocked`, and a failed live OAuth check blocks release.

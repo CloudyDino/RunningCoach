@@ -7,12 +7,16 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use chrono::{DateTime, NaiveDate, Utc};
-use runningcoach_data::credentials::{Secret, SecretStoreAccess, API_KEY_ACCOUNT};
+use runningcoach_data::credentials::{
+    Secret, SecretStoreAccess, API_KEY_ACCOUNT, OAUTH_TOKEN_ACCOUNT,
+};
 use runningcoach_data::dtos::AthleteDto;
 use runningcoach_data::intervals_api_exception::IntervalsApiException;
 use runningcoach_data::intervals_auth::ApiCredentials;
 use runningcoach_data::intervals_client::IntervalsClient;
 use runningcoach_data::maybe_send::{BoxFuture, MaybeSend, MaybeSync};
+use runningcoach_data::oauth_authorization::OAuthAuthorization;
+use runningcoach_data::oauth_protocol::OAUTH_SCOPES;
 use runningcoach_data::preference_records::AppPreferences;
 use runningcoach_data::preferences_access::AccountPreferencesAccess;
 use runningcoach_domain::workout_model::DistanceUnit;
@@ -75,7 +79,7 @@ pub struct AuthError {
 }
 
 impl AuthError {
-    fn new(kind: AuthErrorKind, message: impl Into<String>) -> Self {
+    pub fn new(kind: AuthErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
@@ -109,6 +113,9 @@ pub struct SignInState<S> {
     pub saving: bool,
     pub replacing_key: bool,
     pub logging_out: bool,
+    pub oauth: bool,
+    pub oauth_connecting: bool,
+    pub oauth_revoke_warning: Option<String>,
     pub error: Option<AuthError>,
     pub key_error: Option<AuthError>,
     pub key_replaced: bool,
@@ -125,6 +132,9 @@ impl<S> Clone for SignInState<S> {
             saving: self.saving,
             replacing_key: self.replacing_key,
             logging_out: self.logging_out,
+            oauth: self.oauth,
+            oauth_connecting: self.oauth_connecting,
+            oauth_revoke_warning: self.oauth_revoke_warning.clone(),
             error: self.error.clone(),
             key_error: self.key_error.clone(),
             key_replaced: self.key_replaced,
@@ -143,6 +153,9 @@ impl<S> Default for SignInState<S> {
             saving: false,
             replacing_key: false,
             logging_out: false,
+            oauth: false,
+            oauth_connecting: false,
+            oauth_revoke_warning: None,
             error: None,
             key_error: None,
             key_replaced: false,
@@ -161,6 +174,8 @@ impl<S> std::fmt::Debug for SignInState<S> {
             .field("saving", &self.saving)
             .field("replacing_key", &self.replacing_key)
             .field("logging_out", &self.logging_out)
+            .field("oauth", &self.oauth)
+            .field("oauth_connecting", &self.oauth_connecting)
             .finish()
     }
 }
@@ -169,6 +184,7 @@ impl<S> std::fmt::Debug for SignInState<S> {
 enum Operation {
     Restore,
     Connect,
+    OAuth,
     Replace,
     Logout,
 }
@@ -176,6 +192,7 @@ enum Operation {
 struct Inner<S> {
     state: SignInState<S>,
     active: Option<(u64, Operation)>,
+    active_commit_started: bool,
     next_generation: u64,
 }
 
@@ -194,6 +211,7 @@ where
             inner: Arc::new(Mutex::new(Inner {
                 state: SignInState::default(),
                 active: None,
+                active_commit_started: false,
                 next_generation: 1,
             })),
         }
@@ -221,15 +239,22 @@ where
                 AuthError::new(AuthErrorKind::WrongOwner, "The saved account is invalid."),
             );
         }
-        if account.oauth_sign_in {
-            return self.finish_signed_out(claim);
-        }
-        let stored = match self.platform.secret_store().read(API_KEY_ACCOUNT).await {
+        let oauth = account.oauth_sign_in;
+        let account_name = if oauth {
+            OAUTH_TOKEN_ACCOUNT
+        } else {
+            API_KEY_ACCOUNT
+        };
+        let stored = match self.platform.secret_store().read(account_name).await {
             Ok(stored) => stored,
             Err(_) => {
                 return self.fail(
                     claim,
-                    storage_error("Could not read the saved API key from the secret store."),
+                    storage_error(if oauth {
+                        "Could not read the saved OAuth token from the secret store."
+                    } else {
+                        "Could not read the saved API key from the secret store."
+                    }),
                 );
             }
         };
@@ -242,7 +267,7 @@ where
         if !claim.is_current(&self.inner) {
             return Err(cancelled());
         }
-        let client = self.platform.client_for(ApiCredentials::new(key, false));
+        let client = self.platform.client_for(ApiCredentials::new(key, oauth));
         let athlete_ids = AthleteSelection::athlete_ids_from(
             &owner_id,
             account.coached_athlete_ids.iter().cloned(),
@@ -256,6 +281,7 @@ where
             state.owner_id = owner_id;
             state.athlete_names = names;
             state.starting = false;
+            state.oauth = oauth;
         });
         Ok(())
     }
@@ -276,6 +302,7 @@ where
             }
             return Err(error);
         }
+        self.cancel_uncommitted_oauth();
         let claim = self.claim(Operation::Connect)?;
         let client = self
             .platform
@@ -299,7 +326,7 @@ where
         if !claim.is_current(&self.inner) {
             return Err(cancelled());
         }
-        let previous = match self.read_previous_secret(&claim).await {
+        let previous = match self.read_previous_secret(&claim, API_KEY_ACCOUNT).await {
             Ok(previous) => previous,
             Err(error) => return self.fail(claim, error),
         };
@@ -312,12 +339,86 @@ where
                 Secret::new(key),
                 previous,
                 None,
+                API_KEY_ACCOUNT,
+                false,
             )
             .await;
         match committed {
             Ok(()) => Ok(()),
             Err(error) => self.fail(claim, error),
         }
+    }
+
+    /// Claims a redirect round trip so a platform adapter can open a system browser or navigate.
+    pub fn begin_oauth(&self) -> Result<u64, AuthError> {
+        let mut inner = lock(&self.inner);
+        if inner.active.is_some() {
+            return Err(AuthError::new(
+                AuthErrorKind::Busy,
+                "Another sign-in operation is already running.",
+            ));
+        }
+        let generation = inner.next_generation;
+        inner.next_generation = inner.next_generation.wrapping_add(1);
+        inner.active = Some((generation, Operation::OAuth));
+        inner.active_commit_started = false;
+        inner.state.oauth_connecting = true;
+        inner.state.error = None;
+        inner.state.oauth_revoke_warning = None;
+        inner.state.starting = false;
+        Ok(generation)
+    }
+
+    /// Finishes one platform-owned redirect attempt. Stale or cancelled attempts cannot exchange.
+    pub async fn finish_oauth_claimed(
+        &self,
+        generation: u64,
+        authorization: OAuthAuthorization,
+    ) -> Result<(), AuthError> {
+        let claim = OperationClaim {
+            inner: Arc::clone(&self.inner),
+            generation,
+            operation: Operation::OAuth,
+        };
+        if !claim.is_current(&self.inner) {
+            return Err(cancelled());
+        }
+        self.finish_oauth_claim(claim, authorization).await
+    }
+
+    /// Exchanges and commits a callback supplied by a browser redirect adapter.
+    pub async fn finish_oauth(&self, authorization: OAuthAuthorization) -> Result<(), AuthError> {
+        let generation = self.begin_oauth()?;
+        self.finish_oauth_claimed(generation, authorization).await
+    }
+
+    /// Cancels only the portion of the current OAuth attempt that has not committed a token.
+    pub fn cancel_oauth(&self) -> bool {
+        let mut inner = lock(&self.inner);
+        if inner
+            .active
+            .is_some_and(|(_, operation)| operation == Operation::OAuth)
+            && !inner.active_commit_started
+        {
+            inner.active = None;
+            inner.active_commit_started = false;
+            inner.state.oauth_connecting = false;
+            inner.state.saving = false;
+            return true;
+        }
+        false
+    }
+
+    /// Publishes a terminal redirect error for one still-current platform attempt.
+    pub fn fail_oauth_attempt(&self, generation: u64, message: impl Into<String>) -> AuthError {
+        let error = AuthError::new(AuthErrorKind::InvalidInput, message);
+        let claim = OperationClaim {
+            inner: Arc::clone(&self.inner),
+            generation,
+            operation: Operation::OAuth,
+        };
+        self.publish(&claim, |state| state.error = Some(error.clone()));
+        error
     }
 
     /// Replaces an API key while retaining the selected athlete only when the new key can read it.
@@ -332,6 +433,16 @@ where
             return Err(error);
         }
         let (claim, session) = self.claim_session(Operation::Replace)?;
+        if lock(&self.inner).state.oauth {
+            drop(claim);
+            let error = AuthError::new(
+                AuthErrorKind::InvalidInput,
+                "Disconnect OAuth before using an API key.",
+            );
+            let mut inner = lock(&self.inner);
+            inner.state.key_error = Some(error.clone());
+            return Err(error);
+        }
         if !session.writes().in_flight().is_empty() || !session.writes().close() {
             self.publish(&claim, |state| {
                 state.key_error = Some(AuthError::new(
@@ -386,7 +497,7 @@ where
             session.writes().reopen();
             return Err(cancelled());
         }
-        let previous = match self.read_previous_secret(&claim).await {
+        let previous = match self.read_previous_secret(&claim, API_KEY_ACCOUNT).await {
             Ok(previous) => previous,
             Err(error) => {
                 session.writes().reopen();
@@ -403,6 +514,8 @@ where
                 Secret::new(key),
                 previous,
                 Some((replace_session.clone(), keep)),
+                API_KEY_ACCOUNT,
+                false,
             )
             .await
         {
@@ -414,7 +527,7 @@ where
         }
     }
 
-    /// Logs out and optionally clears local safety data. No OAuth revocation is performed in A1.
+    /// Logs out and optionally clears local safety data.
     pub async fn logout(&self, clear_local_data: bool) -> Result<(), AuthError> {
         let (claim, session) = self.claim_session(Operation::Logout)?;
         if !session.writes().in_flight().is_empty() || !session.writes().close() {
@@ -424,6 +537,7 @@ where
         }
         let token = session.commit_token();
         let owner_id = session.owner_id().to_string();
+        let oauth = lock(&self.inner).state.oauth;
 
         let clear_permit = if clear_local_data {
             match self.platform.inspect_clear(&owner_id).await {
@@ -507,19 +621,41 @@ where
             }
         }
 
+        let revoke_failed = oauth && self.platform.revoke_oauth(session.client()).await.is_err();
+        let revoke_warning = if revoke_failed {
+            Some(
+                "Sign-in stopped without revoking the access it granted. Revoke RunningCoach in intervals.icu Settings → Apps.".to_string(),
+            )
+        } else {
+            None
+        };
+        let credential_account = if oauth {
+            OAUTH_TOKEN_ACCOUNT
+        } else {
+            API_KEY_ACCOUNT
+        };
         if self
             .platform
             .secret_store()
-            .delete(API_KEY_ACCOUNT)
+            .delete(credential_account)
             .await
             .is_err()
         {
-            session.writes().reopen();
+            if !oauth || revoke_failed {
+                session.writes().reopen();
+            }
             let error = AuthError::new(
                 AuthErrorKind::Storage,
-                "Could not remove the API key from the secret store. Try again.",
+                if oauth {
+                    "Could not remove the OAuth token from the secret store. Try again."
+                } else {
+                    "Could not remove the API key from the secret store. Try again."
+                },
             );
-            self.publish(&claim, |state| state.error = Some(error.clone()));
+            self.publish(&claim, |state| {
+                state.error = Some(error.clone());
+                state.oauth_revoke_warning = revoke_warning.clone();
+            });
             return Err(error);
         }
 
@@ -542,9 +678,13 @@ where
             state.key_replaced = false;
             state.starting = false;
             state.local_data_clear_count += u64::from(clear_local_data);
+            state.oauth = false;
+            state.oauth_revoke_warning = revoke_warning.clone();
         });
         if !drained {
-            session.writes().reopen();
+            if !oauth || revoke_failed {
+                session.writes().reopen();
+            }
             return Err(AuthError::new(
                 AuthErrorKind::PersistenceRisk,
                 "Signed out, but the previous session did not finish closing.",
@@ -564,11 +704,18 @@ where
         let generation = inner.next_generation;
         inner.next_generation = inner.next_generation.wrapping_add(1);
         inner.active = Some((generation, operation));
+        inner.active_commit_started = false;
         match operation {
             Operation::Restore => inner.state.starting = true,
             Operation::Connect => {
                 inner.state.saving = true;
                 inner.state.error = None;
+                inner.state.starting = false;
+            }
+            Operation::OAuth => {
+                inner.state.oauth_connecting = true;
+                inner.state.error = None;
+                inner.state.oauth_revoke_warning = None;
                 inner.state.starting = false;
             }
             Operation::Replace => {
@@ -617,16 +764,172 @@ where
         Ok((claim, session))
     }
 
+    async fn finish_oauth_claim(
+        &self,
+        claim: OperationClaim<S>,
+        authorization: OAuthAuthorization,
+    ) -> Result<(), AuthError> {
+        let anonymous = self
+            .platform
+            .client_for(ApiCredentials::new(String::new(), false));
+        let exchanged = anonymous
+            .exchange_oauth_code(
+                option_env!("RUNNINGCOACH_OAUTH_CLIENT_ID")
+                    .unwrap_or(runningcoach_data::oauth_authorization::OAUTH_CLIENT_ID),
+                &authorization.code,
+                &authorization.verifier,
+            )
+            .await;
+        let token = match exchanged {
+            Ok(token) => token,
+            Err(error) => {
+                let message = if error.status.is_some() {
+                    "Sign-in failed. Try again, or use an API key."
+                } else {
+                    "Could not complete sign-in. Check your connection and try again."
+                };
+                return self.fail(claim, AuthError::new(AuthErrorKind::Network, message));
+            }
+        };
+        let mut connected = false;
+        let result = async {
+            if !has_all_oauth_scopes(&token.scope) {
+                return Err(AuthError::new(
+                    AuthErrorKind::InvalidInput,
+                    "Not all required permissions were granted. Reconnect and allow every requested permission.",
+                ));
+            }
+            let owner_id = token.athlete.id.trim().to_string();
+            if !valid_owner(&owner_id) {
+                return Err(AuthError::new(
+                    AuthErrorKind::InvalidInput,
+                    "intervals.icu did not return a valid signed-in account.",
+                ));
+            }
+            if !claim.is_current(&self.inner) {
+                return Err(cancelled());
+            }
+            let client = self
+                .platform
+                .client_for(ApiCredentials::new(token.access_token.clone(), true));
+            let profile = self
+                .platform
+                .profile(&client, &owner_id)
+                .await
+                .map_err(|error| {
+                    let status = error.status;
+                    if matches!(status, Some(401 | 403 | 404)) {
+                        AuthError::new(
+                            match status {
+                                Some(401) => AuthErrorKind::Unauthorized,
+                                Some(403) => AuthErrorKind::Forbidden,
+                                _ => AuthErrorKind::NotFound,
+                            },
+                            format!(
+                                "intervals.icu refused the signed-in account (HTTP {}). Try again, or use an API key.",
+                                status.unwrap()
+                            ),
+                        )
+                    } else {
+                        AuthError::new(
+                            AuthErrorKind::Network,
+                            "Could not check the signed-in account.",
+                        )
+                    }
+                })?;
+            if profile.id.trim() != owner_id {
+                return Err(AuthError::new(
+                    AuthErrorKind::WrongOwner,
+                    "intervals.icu returned a different signed-in account.",
+                ));
+            }
+            if !claim.is_current(&self.inner) {
+                return Err(cancelled());
+            }
+            let previous = self
+                .read_previous_secret(&claim, OAUTH_TOKEN_ACCOUNT)
+                .await?;
+            let previous_session = lock(&self.inner)
+                .state
+                .session
+                .clone()
+                .map(|session| (session, None));
+            self.persist_commit(
+                &claim,
+                &client,
+                &owner_id,
+                profile.name.as_deref(),
+                Secret::new(token.access_token.clone()),
+                previous,
+                previous_session,
+                OAUTH_TOKEN_ACCOUNT,
+                true,
+            )
+            .await?;
+            connected = true;
+            Ok(())
+        }
+        .await;
+
+        if !connected {
+            let revoke_client = self
+                .platform
+                .client_for(ApiCredentials::new(token.access_token, true));
+            if self.platform.revoke_oauth(&revoke_client).await.is_err() {
+                self.publish(&claim, |state| {
+                    state.oauth_revoke_warning = Some(
+                        "Sign-in stopped without revoking the access it granted. Revoke RunningCoach in intervals.icu Settings → Apps.".to_string(),
+                    );
+                });
+            }
+        }
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) => self.fail(claim, error),
+        }
+    }
+
+    fn cancel_uncommitted_oauth(&self) {
+        let mut inner = lock(&self.inner);
+        if inner
+            .active
+            .is_some_and(|(_, operation)| operation == Operation::OAuth)
+            && !inner.active_commit_started
+        {
+            inner.active = None;
+            inner.active_commit_started = false;
+            inner.state.oauth_connecting = false;
+        }
+    }
+
+    fn begin_durable_commit(&self, claim: &OperationClaim<S>) -> bool {
+        let mut inner = lock(&self.inner);
+        if inner.active != Some((claim.generation, claim.operation)) {
+            return false;
+        }
+        inner.active_commit_started = true;
+        inner.state.saving = true;
+        inner.state.oauth_connecting = false;
+        true
+    }
+
     async fn read_previous_secret(
         &self,
         claim: &OperationClaim<S>,
+        account: &str,
     ) -> Result<Option<String>, AuthError> {
         let result = self
             .platform
             .secret_store()
-            .read(API_KEY_ACCOUNT)
+            .read(account)
             .await
-            .map_err(|_| storage_error(UNREADABLE_KEY_MESSAGE))?;
+            .map_err(|_| {
+                storage_error(if account == OAUTH_TOKEN_ACCOUNT {
+                    "Could not read the OAuth token already in the secret store, so the new token was not saved."
+                } else {
+                    UNREADABLE_KEY_MESSAGE
+                })
+            })?;
         if !claim.is_current(&self.inner) {
             return Err(cancelled());
         }
@@ -643,16 +946,31 @@ where
         key: Secret,
         previous: Option<String>,
         previous_session: Option<(Arc<S>, Option<String>)>,
+        credential_account: &str,
+        oauth: bool,
     ) -> Result<(), AuthError> {
-        self.platform
-            .secret_store()
-            .write(API_KEY_ACCOUNT, key)
-            .await
-            .map_err(|_| storage_error("Could not save the API key to the secret store."))?;
-        if !claim.is_current(&self.inner) {
-            self.rollback_secret(previous).await?;
+        if let Some((old, _)) = &previous_session {
+            if !self.platform.close_and_drain(old).await {
+                return Err(AuthError::new(
+                    AuthErrorKind::ActiveWrite,
+                    WRITE_RUNNING_KEY_MESSAGE,
+                ));
+            }
+        }
+        if !self.begin_durable_commit(claim) {
             return Err(cancelled());
         }
+        self.platform
+            .secret_store()
+            .write(credential_account, key)
+            .await
+            .map_err(|_| {
+                storage_error(if oauth {
+                    "Could not save the OAuth token to the secret store."
+                } else {
+                    "Could not save the API key to the secret store."
+                })
+            })?;
 
         let owner = owner_id.to_string();
         let name = owner_name
@@ -676,39 +994,31 @@ where
                 if let Some(name) = &name {
                     prefs.athlete_names.insert(owner.clone(), name.clone());
                 }
-                prefs.oauth_sign_in = false;
+                prefs.oauth_sign_in = oauth;
                 prefs
             }))
             .await;
         let account = match transformed {
             Ok(account) => account,
             Err(_) => {
-                return match self.rollback_secret(previous).await {
+                let credential = if oauth { "OAuth token" } else { "API key" };
+                return match self.rollback_secret(credential_account, previous).await {
                     Ok(()) => Err(AuthError::new(
                         AuthErrorKind::Persistence,
-                        "The account could not be saved. The previous API key was restored.",
+                        format!(
+                            "The account could not be saved. The previous {credential} was restored."
+                        ),
                     )),
                     Err(_) => Err(AuthError::new(
                         AuthErrorKind::PersistenceRisk,
-                        "The account could not be saved, and restoring the previous API key in the secret store also failed.",
+                        format!(
+                            "The account could not be saved, and restoring the previous {credential} in the secret store also failed."
+                        ),
                     )),
                 };
             }
         };
-        if !claim.is_current(&self.inner) {
-            self.rollback_secret(previous).await?;
-            return Err(cancelled());
-        }
-
         let athlete_ids = AthleteSelection::athlete_ids_from(owner_id, account.coached_athlete_ids);
-        if let Some((old, _)) = &previous_session {
-            if !self.platform.close_and_drain(old).await {
-                return Err(AuthError::new(
-                    AuthErrorKind::ActiveWrite,
-                    WRITE_RUNNING_KEY_MESSAGE,
-                ));
-            }
-        }
         let session =
             self.platform
                 .open_session(Arc::clone(client), owner_id.to_string(), athlete_ids);
@@ -733,24 +1043,40 @@ where
             state.error = None;
             state.key_error = None;
             state.key_replaced = replacing;
+            state.oauth = oauth;
+            state.oauth_connecting = false;
         });
         Ok(())
     }
 
-    async fn rollback_secret(&self, previous: Option<String>) -> Result<(), AuthError> {
+    async fn rollback_secret(
+        &self,
+        credential_account: &str,
+        previous: Option<String>,
+    ) -> Result<(), AuthError> {
         let result = match previous {
             Some(secret) => {
                 self.platform
                     .secret_store()
-                    .write(API_KEY_ACCOUNT, Secret::new(secret))
+                    .write(credential_account, Secret::new(secret))
                     .await
             }
-            None => self.platform.secret_store().delete(API_KEY_ACCOUNT).await,
+            None => {
+                self.platform
+                    .secret_store()
+                    .delete(credential_account)
+                    .await
+            }
         };
         result.map_err(|_| {
+            let credential = if credential_account == OAUTH_TOKEN_ACCOUNT {
+                "OAuth token"
+            } else {
+                "API key"
+            };
             AuthError::new(
                 AuthErrorKind::PersistenceRisk,
-                "Restoring the previous API key in the secret store also failed.",
+                format!("Restoring the previous {credential} in the secret store also failed."),
             )
         })
     }
@@ -837,10 +1163,12 @@ impl<S> Drop for OperationClaim<S> {
         let mut inner = lock(&self.inner);
         if inner.active == Some((self.generation, self.operation)) {
             inner.active = None;
+            inner.active_commit_started = false;
             inner.state.starting = false;
             inner.state.saving = false;
             inner.state.replacing_key = false;
             inner.state.logging_out = false;
+            inner.state.oauth_connecting = false;
         }
     }
 }
@@ -853,6 +1181,21 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn valid_owner(owner: &str) -> bool {
     !owner.is_empty() && owner.chars().any(|character| character != '.')
+}
+
+fn has_all_oauth_scopes(scope: &str) -> bool {
+    let granted: std::collections::BTreeSet<&str> = scope
+        .split(',')
+        .map(str::trim)
+        .filter(|scope| !scope.is_empty())
+        .collect();
+    OAUTH_SCOPES.split(',').all(|required| {
+        granted.contains(required)
+            || (required.ends_with(":READ") && {
+                let write = required.replace(":READ", ":WRITE");
+                granted.contains(write.as_str())
+            })
+    })
 }
 
 fn validate_input(owner: &str, key: &str) -> Result<(), AuthError> {
@@ -952,6 +1295,14 @@ where
 
     /// Constructs the existing data-layer client; this seam does not duplicate its transport.
     fn client_for(&self, credentials: ApiCredentials) -> Arc<IntervalsClient>;
+
+    /// One best-effort revocation for a token that was delivered but not handed off.
+    fn revoke_oauth<'a>(
+        &'a self,
+        client: &'a IntervalsClient,
+    ) -> BoxFuture<'a, Result<(), IntervalsApiException>> {
+        Box::pin(client.revoke_oauth())
+    }
 
     /// Reads one profile with the supplied client.
     fn profile<'a>(
@@ -1055,17 +1406,57 @@ mod tests {
     const KEY: &str = "synthetic-key";
     const NEW_KEY: &str = "synthetic-new-key";
 
-    struct NoNetwork;
+    #[derive(Default)]
+    struct OAuthWire {
+        scope: Mutex<Option<String>>,
+        revoke_fails: AtomicBool,
+        exchange_count: Mutex<usize>,
+        revoke_count: Mutex<usize>,
+        requests: Mutex<Vec<String>>,
+    }
 
-    impl Transport for NoNetwork {
+    struct OAuthTransport {
+        wire: Arc<OAuthWire>,
+    }
+
+    impl Transport for OAuthTransport {
         fn send<'a>(
             &'a self,
-            _request: &'a TransportRequest<'a>,
+            request: &'a TransportRequest<'a>,
         ) -> BoxFuture<'a, Result<TransportResponse, TransportFailure>> {
-            Box::pin(std::future::ready(Err(TransportFailure {
-                kind: "NoNetwork".to_string(),
-                message: "offline".to_string(),
-            })))
+            self.wire.requests.lock().unwrap().push(request.url.clone());
+            let response = if request.url.ends_with("/api/oauth/token") {
+                *self.wire.exchange_count.lock().unwrap() += 1;
+                let scope = self
+                    .wire
+                    .scope
+                    .lock()
+                    .unwrap()
+                    .clone()
+                    .unwrap_or_else(|| OAUTH_SCOPES.to_string());
+                TransportResponse {
+                    status: 200,
+                    body: format!(
+                        r#"{{"token_type":"Bearer","access_token":"synthetic-oauth-token","scope":"{scope}","athlete":{{"id":"{OWNER}","name":"Owner"}}}}"#
+                    ),
+                }
+            } else if request.url.ends_with("/api/v1/disconnect-app") {
+                *self.wire.revoke_count.lock().unwrap() += 1;
+                TransportResponse {
+                    status: if self.wire.revoke_fails.load(Ordering::SeqCst) {
+                        503
+                    } else {
+                        200
+                    },
+                    body: "{}".to_string(),
+                }
+            } else {
+                return Box::pin(std::future::ready(Err(TransportFailure {
+                    kind: "Unexpected".to_string(),
+                    message: "unexpected request".to_string(),
+                })));
+            };
+            Box::pin(std::future::ready(Ok(response)))
         }
     }
 
@@ -1236,6 +1627,7 @@ mod tests {
         pause_profile: AtomicBool,
         profile_gate: Arc<AtomicBool>,
         order: Arc<Mutex<Vec<&'static str>>>,
+        oauth_wire: Arc<OAuthWire>,
     }
 
     impl FakeConnectPlatform {
@@ -1263,6 +1655,7 @@ mod tests {
                 pause_profile: AtomicBool::new(false),
                 profile_gate: Arc::new(AtomicBool::new(false)),
                 order,
+                oauth_wire: Arc::new(OAuthWire::default()),
             }
         }
 
@@ -1295,9 +1688,11 @@ mod tests {
 
         fn client_for(&self, credentials: ApiCredentials) -> Arc<IntervalsClient> {
             Arc::new(IntervalsClient::new(
-                Box::new(NoNetwork),
+                Box::new(OAuthTransport {
+                    wire: Arc::clone(&self.oauth_wire),
+                }),
                 credentials,
-                "https://test.invalid".to_string(),
+                "https://test.invalid/api/v1".to_string(),
                 Box::new(|_| Box::pin(std::future::ready(()))),
                 Box::new(|_| {}),
                 Box::new(TestPlatform),
@@ -1821,5 +2216,163 @@ mod tests {
         );
         assert!(holder.state().session.is_none());
         assert!(platform.secrets.state.writes.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn oauth_exchanges_once_verifies_bearer_and_commits_oauth_account() {
+        let platform = Arc::new(FakeConnectPlatform::new());
+        platform.reply(
+            OWNER,
+            ProfileReply::Athlete(OWNER.to_string(), Some("Owner".to_string())),
+        );
+        let holder = SignInHolder::new(platform.clone());
+
+        block_on(holder.finish_oauth(oauth_authorization())).expect("OAuth connect");
+
+        assert_eq!(1, *platform.oauth_wire.exchange_count.lock().unwrap());
+        assert_eq!(0, *platform.oauth_wire.revoke_count.lock().unwrap());
+        assert!(holder.state().oauth);
+        assert!(holder.state().session.is_some());
+        assert!(platform.accounts.state.value.lock().unwrap().oauth_sign_in);
+        assert_eq!(
+            Some("synthetic-oauth-token"),
+            platform.secrets.state.value.lock().unwrap().as_deref()
+        );
+    }
+
+    #[test]
+    fn oauth_write_scope_satisfies_read_and_rejects_missing_permission() {
+        let platform = Arc::new(FakeConnectPlatform::new());
+        *platform.oauth_wire.scope.lock().unwrap() = Some(
+            "ACTIVITY:WRITE,WELLNESS:READ,CALENDAR:WRITE,LIBRARY:WRITE,SETTINGS:WRITE".to_string(),
+        );
+        let holder = SignInHolder::new(platform.clone());
+        block_on(holder.finish_oauth(oauth_authorization())).expect("WRITE satisfies READ");
+        assert!(holder.state().oauth);
+
+        let platform = Arc::new(FakeConnectPlatform::new());
+        *platform.oauth_wire.scope.lock().unwrap() =
+            Some("ACTIVITY:READ,WELLNESS:READ".to_string());
+        let holder = SignInHolder::new(platform.clone());
+        let error = block_on(holder.finish_oauth(oauth_authorization())).unwrap_err();
+        assert!(error.message.contains("Not all required permissions"));
+        assert_eq!(1, *platform.oauth_wire.revoke_count.lock().unwrap());
+        assert!(holder.state().session.is_none());
+        assert!(platform.secrets.state.value.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn oauth_cancel_after_exchange_revokes_and_suppresses_stale_success() {
+        let platform = Arc::new(FakeConnectPlatform::new());
+        platform.pause_profile.store(true, Ordering::SeqCst);
+        let holder = SignInHolder::new(platform.clone());
+        let mut future = Box::pin(holder.finish_oauth(oauth_authorization()));
+        let mut context = Context::from_waker(Waker::noop());
+        assert_eq!(Poll::Pending, future.as_mut().poll(&mut context));
+
+        assert!(holder.cancel_oauth());
+        platform.profile_gate.store(true, Ordering::SeqCst);
+        let result = match future.as_mut().poll(&mut context) {
+            Poll::Ready(result) => result,
+            Poll::Pending => panic!("the profile is ready"),
+        };
+        assert_eq!(AuthErrorKind::Cancelled, result.unwrap_err().kind);
+        assert_eq!(1, *platform.oauth_wire.exchange_count.lock().unwrap());
+        assert_eq!(1, *platform.oauth_wire.revoke_count.lock().unwrap());
+        assert!(holder.state().session.is_none());
+        assert!(platform.secrets.state.value.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn oauth_save_failure_revokes_and_revoke_failure_is_visible() {
+        let platform = Arc::new(FakeConnectPlatform::new());
+        platform
+            .accounts
+            .state
+            .update_fails
+            .store(true, Ordering::SeqCst);
+        platform
+            .oauth_wire
+            .revoke_fails
+            .store(true, Ordering::SeqCst);
+        let holder = SignInHolder::new(platform.clone());
+
+        let error = block_on(holder.finish_oauth(oauth_authorization())).unwrap_err();
+
+        assert_eq!(AuthErrorKind::Persistence, error.kind);
+        assert_eq!(1, *platform.oauth_wire.revoke_count.lock().unwrap());
+        assert!(holder
+            .state()
+            .oauth_revoke_warning
+            .as_deref()
+            .is_some_and(|warning| warning.contains("Settings → Apps")));
+        assert!(holder.state().session.is_none());
+    }
+
+    #[test]
+    fn oauth_logout_revokes_and_restores_oauth_offline() {
+        let platform = Arc::new(FakeConnectPlatform::new());
+        let account = AppPreferences {
+            owner_athlete_id: Some(OWNER.to_string()),
+            oauth_sign_in: true,
+            ..Default::default()
+        };
+        platform.store_account(account);
+        platform.store_key("saved-oauth-token");
+        let holder = SignInHolder::new(platform.clone());
+        block_on(holder.restore()).expect("restore");
+        assert!(holder.state().oauth);
+
+        block_on(holder.logout(false)).expect("logout");
+
+        assert_eq!(1, *platform.oauth_wire.revoke_count.lock().unwrap());
+        assert!(holder.state().session.is_none());
+        assert!(!holder.state().oauth);
+        assert!(platform.secrets.state.value.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn oauth_logout_reopens_only_when_a_failed_revoke_left_access_valid() {
+        for revoke_fails in [false, true] {
+            let platform = Arc::new(FakeConnectPlatform::new());
+            platform
+                .oauth_wire
+                .revoke_fails
+                .store(revoke_fails, Ordering::SeqCst);
+            platform
+                .secrets
+                .state
+                .delete_fails
+                .store(true, Ordering::SeqCst);
+            let account = AppPreferences {
+                owner_athlete_id: Some(OWNER.to_string()),
+                oauth_sign_in: true,
+                ..Default::default()
+            };
+            platform.store_account(account);
+            platform.store_key("saved-oauth-token");
+            let holder = SignInHolder::new(platform.clone());
+            block_on(holder.restore()).expect("restore");
+            let session = holder.state().session.expect("session");
+
+            assert_eq!(
+                AuthErrorKind::Storage,
+                block_on(holder.logout(false)).unwrap_err().kind
+            );
+
+            assert_eq!(
+                revoke_fails,
+                session.writes().try_acquire(OWNER).is_some(),
+                "a successfully revoked OAuth session stays closed"
+            );
+            assert_eq!(revoke_fails, holder.state().oauth_revoke_warning.is_some());
+        }
+    }
+
+    fn oauth_authorization() -> OAuthAuthorization {
+        OAuthAuthorization::new(
+            "synthetic-code".to_string(),
+            "synthetic-verifier".to_string(),
+        )
     }
 }

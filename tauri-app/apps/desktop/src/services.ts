@@ -3,7 +3,6 @@ import { listen } from "@tauri-apps/api/event";
 import {
   AdapterError,
   AdapterServices,
-  UnavailableError,
   type CalendarBridge,
   type RecoverRequest,
   type SessionBridge,
@@ -47,8 +46,12 @@ export class TauriServices extends AdapterServices {
 
 const authBridge = {
   async signIn(method, _remember, ownerId, key, signal) {
-    if (method !== "API key") throw new UnavailableError("signIn");
-    await cancellableInvoke("signIn", "auth_connect_key", { ownerId, key }, signal);
+    if (method === "API key") {
+      await cancellableInvoke("signIn", "auth_connect_key", { ownerId, key }, signal);
+      return;
+    }
+    const attemptId = crypto.randomUUID();
+    await cancellableOAuthInvoke(attemptId, signal);
   },
   logOut(clear) {
     return invoke("auth_logout", { clearLocalData: clear });
@@ -57,6 +60,30 @@ const authBridge = {
     return invoke("auth_replace_key", { key });
   },
 } satisfies NonNullable<NonNullable<ConstructorParameters<typeof AdapterServices>[2]>["auth"]>;
+
+async function cancellableOAuthInvoke(attemptId: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw cancelled("signIn");
+  const request = invoke("auth_oauth_start", { attemptId }).then(() => undefined);
+  if (!signal) return request;
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      signal.removeEventListener("abort", cancel);
+      void invoke("auth_oauth_cancel", { attemptId }).catch(() => undefined);
+      reject(cancelled("signIn"));
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    request.then(
+      () => {
+        signal.removeEventListener("abort", cancel);
+        resolve();
+      },
+      error => {
+        signal.removeEventListener("abort", cancel);
+        reject(error);
+      },
+    );
+  });
+}
 
 async function cancellableInvoke(
   member: "signIn",

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-auth-oauth-start"
+description = "Enables the auth_oauth_start command without any pre-configured scope."
+commands.allow = ["auth_oauth_start"]
+
+[[permission]]
+identifier = "deny-auth-oauth-start"
+description = "Denies the auth_oauth_start command without any pre-configured scope."
+commands.deny = ["auth_oauth_start"]

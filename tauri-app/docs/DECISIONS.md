@@ -2507,3 +2507,22 @@ batches. Decisions:
   each write index, separating attempted from landed writes and proving recovery sends no write.
   The shared legacy-tag state lives in the synthetic upstream fixture for later 06/07 reuse.
 
+  ## 2026-12-24 — Slice 01 A2: OAuth core and trusted desktop redirect
+
+  - **OAuth entropy is fallible.** `new_oauth_secret` now returns the platform CSPRNG error rather
+    than panicking or selecting a weak fallback. The state and verifier are generated independently.
+  - **The holder owns the cancellation boundary.** `begin_oauth` is transport-neutral, but
+    cancellation/API-key takeover clears the claim only before `begin_durable_commit`. Once the
+    credential/account commit starts, every await settles and stale attempts cannot publish. A token
+    delivered before handoff is revoked once on failure, cancellation or insufficient scope.
+  - **Desktop callback ownership stays in Rust.** The one-shot Tokio listener binds only IPv4
+    loopback, accepts only the registered `/` path with a multi-map query, bounds overall/read/request
+    size, and serves static no-referrer/CSP responses. `open` is called only from the trusted Tauri
+    process; no webview shell/opener capability is granted.
+  - **Attempt identity is adapter-owned.** Tauri compares the UI attempt ID before cancel. A stale
+    cancel is a no-op, while a current pre-commit cancel closes the listener and invalidates the
+    holder claim. A token arriving after that boundary is still revoked by the holder.
+  - **Evidence:** 22 focused sign-in holder cases pass, including six new OAuth state-machine cases;
+    four desktop loopback cases pass, including the real synthetic authorize/approve/exchange/profile/
+    revoke path. The complete four-case loopback selector passed 100 consecutive runs (400 tests).
+
