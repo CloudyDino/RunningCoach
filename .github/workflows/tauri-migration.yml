@@ -175,7 +175,55 @@ jobs:
 
   # F5 TODO: add the native fake integration job when the loopback state machine lands.
   # F6a/F6b TODO: add the browser lock/IndexedDB fault and recovery job when its suites land.
-  # 08/09 TODO: add real-keyring/file and Pages/production evidence on Windows/Linux runners.
+  # 08 TODO: add real-keyring/file and desktop production evidence on Windows/Linux runners.
+
+  pages-candidate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tauri-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: tauri-app/.nvmrc
+          cache: npm
+          cache-dependency-path: tauri-app/package-lock.json
+      - name: Install pinned Rust toolchain
+        run: rustup install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tauri-app
+          key: pages-candidate-${{ hashFiles('tauri-app/rust-toolchain.toml') }}
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --version 0.15.2 --locked
+      - run: npm ci
+      - name: Build and validate the production Pages candidate
+        env:
+          CARGO_TARGET_DIR: target/pages-candidate
+        run: |
+          npm run wasm:build -w runningcoach-web
+          npm run build -w runningcoach-web
+      - name: Install Playwright browsers
+        run: npm exec -- playwright install --with-deps chromium firefox webkit
+      - name: List the existing security and release selectors
+        run: |
+          npm test -w runningcoach-web-tests -- flows/security.spec.ts --list
+          npm test -w runningcoach-web-tests -- --config=playwright.release.config.ts release/release-gate.spec.ts --list
+      - name: Run security and candidate release gates
+        run: |
+          npm test -w runningcoach-web-tests -- flows/security.spec.ts
+          npm test -w runningcoach-web-tests -- --config=playwright.release.config.ts release/release-gate.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: runningcoach-pages-candidate
+          path: |
+            tauri-app/apps/web/dist
+            tauri-app/web-tests/test-results-release
+          if-no-files-found: warn
 
   frontend:
     runs-on: ubuntu-latest

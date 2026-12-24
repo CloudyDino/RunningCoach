@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RunningCoach privacy policy</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="policy">
+    <header>
+      <h1><span class="brand">RunningCoach</span> privacy policy</h1>
+      <p class="lede">Last updated 6 December 2026. This covers the RunningCoach app and this website.</p>
+    </header>
+
+    <section class="card">
+      <h2>No server, no tracking</h2>
+      <p>
+        RunningCoach has no server of its own, no analytics and no third-party scripts. Nothing you enter and none of
+        your intervals.icu data is ever sent to the developer.
+      </p>
+
+      <h2>This website</h2>
+      <p>
+        This site and the web app are hosted by GitHub Pages. GitHub, like any web host, sees the requests for the
+        pages themselves; see
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub's privacy statement</a>.
+      </p>
+
+      <h2>The web app</h2>
+      <p>
+        The web app runs in your browser and connects directly to intervals.icu to read your training and wellness data.
+        Your API key or OAuth token stays in the current browser session by default. If you choose "Remember me on this
+        device", a copy is saved in browser storage until you disconnect or turn the option off. Browser storage and
+        data in an open session can be accessed by scripts on the same origin. The app also uses local browser storage
+        for account details, plan history and display settings; it does not send them to a RunningCoach server. Logging
+        out or disconnecting asks whether to keep this data; choosing "Remove all local data" deletes all of it: the
+        account details, plan history, unfinished-write recovery records and display settings.
+      </p>
+      <p>
+        The web app does not run background update checks and has no offline cache. Opening or reloading the app asks
+        the web host for the current pages and assets.
+      </p>
+
+      <h2>The desktop app</h2>
+      <p>
+        The desktop app keeps your intervals.icu API key or OAuth access token in your operating system's secret store (the macOS Keychain,
+        Windows Credential Manager or the freedesktop Secret Service), and its settings and plan data in a local file on
+        your computer. It talks only to intervals.icu.
+      </p>
+
+      <h2>Revoking access</h2>
+      <p>
+        To stop an API key from working anywhere, regenerate it in intervals.icu's
+        <a href="https://intervals.icu/settings" rel="noopener">Settings</a> under Developer Settings.
+        For OAuth, Disconnect removes the local token and attempts to revoke access.
+        If revocation fails, revoke RunningCoach in intervals.icu Settings → Apps.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions or concerns: open an issue at
+        <a href="https://github.com/CloudyDino/RunningCoach/issues" rel="noopener">github.com/CloudyDino/RunningCoach/issues</a>.
+      </p>
+    </section>
+
+    <footer><a href="./">Back to RunningCoach</a></footer>
+  </main>
+</body>
+</html>

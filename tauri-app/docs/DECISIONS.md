@@ -2507,3 +2507,36 @@ batches. Decisions:
   each write index, separating attempted from landed writes and proving recovery sends no write.
   The shared legacy-tag state lives in the synthetic upstream fixture for later 06/07 reuse.
 
+## 2026-12-24 — Slice 09 A: static Pages candidate and nondeploying release gate
+
+- **The candidate is a built artifact, not a deployment configuration.** `apps/web/dist` is the
+  reviewed output for `/RunningCoach/`; this batch does not edit `pages.yml`, call the Pages
+  deployment action, upload a Pages artifact, dispatch a workflow, add a secret or switch live
+  traffic. The migration workflow's `pages-candidate` job uploads ordinary GitHub Actions
+  artifacts for inspection only.
+- **Production assets are content-addressed end to end.** Vite hashes CSS and its initial
+  JavaScript, while the post-build step hashes the Wasm binary, the generated glue, and the
+  updated entry module in dependency order. The build removes unhashed generated Wasm package
+  metadata and then validates every resulting reference, MIME type and 12-hex digest. Rebuilding
+  the same sources produced the same artifact-tree digest.
+- **The privacy and PWA surfaces are single-source-preserved.** The former site's privacy HTML,
+  stylesheet and favicon are copied without a landing-page index or screenshot. The packaged
+  policy discloses session/default browser credential storage, direct intervals.icu access,
+  deletion, revocation and the absence of background update checks/offline cache. The manifest
+  remains `/RunningCoach/`-scoped with `minimal-ui`, stable icons and a 180 px Apple icon; the
+  page adds media-specific light and dark theme colors and no mobile web-app-capable override.
+- **The release checks serve production bytes, not fixture behavior.** A separate static server
+  and Playwright config own ports 5901/5902. The exact release spec covers Chromium, Firefox and
+  WebKit resource/CSP/privacy/PWA/framing/worker/startup/404 assertions, and runs outside the
+  standard fixture-flow discovery. Test-only worker instrumentation lives only in the harness;
+  the production scan forbids it and every preview/test/service-worker artifact.
+- **A3's callback route is permitted without implementing OAuth.** The static origin answers the
+  exact trailing-slash `/RunningCoach/` document for a callback query, and the CSP retains
+  same-origin scripts/Wasm plus the intervals.icu connection source. No callback parser, client
+  ID, secret, token exchange or real storage behavior is added here; 01 A2/A3 own that flow.
+- **Pending release evidence remains explicit.** Batch B still owns installed/real-browser
+  Safari and live approved-staging OAuth evidence plus performance; batch C owns the rehearsed
+  promotion/redeployment runbook. Slice 10 must consume the candidate evidence, obtain the
+  owner-approved HTTPS staging origin and separately registered OAuth client/callback, then
+  perform the post-switch production smoke. None of that is claimed complete by this batch.
+

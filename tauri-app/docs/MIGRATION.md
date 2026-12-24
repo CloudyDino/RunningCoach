@@ -758,3 +758,24 @@ keep/clear and pending-clear refusal. It passed in the focused gate and full 106
 suite; the full set passed 100 repetitions (600 cases), and the three logout/clear cases passed
 another 100 repetitions (300 cases) after final clear-rollback hardening. Real-provider evidence,
 OAuth and the pinned combined journey remain owned by later slices.
+
+## 2026-12-24 — Slice 09 batch A: static Pages candidate
+
+- `apps/web` now produces a production-only Svelte/Wasm artifact for the exact
+  `/RunningCoach/` base. The build copies the privacy policy, PWA icons, a fixed 404 and the
+  existing site stylesheet/favicon; adds light/dark `theme-color` values; and rewrites the
+  generated JS/Wasm entry graph to content-addressed filenames before checking the output.
+- The production build retains the A1 test-Wasm isolation scan and additionally rejects
+  preview/test/service-worker resources, broad or inline CSP grants, inlined assets, incorrect
+  PWA identity/icons, missing privacy disclosures, test markers, malformed base paths and bad
+  `.wasm` MIME. `apps/web/dist` is the candidate, not a deployment input for this batch.
+- A separate three-engine release harness uses ports 5901/5902 to serve the exact production
+  artifact. It verifies privacy/PWA/CSP, hashed resource loading, top-window-only startup,
+  controlling-worker refusal, 400/404 behavior and that query parameters cannot select fixture,
+  fake or test modes. The nondeloying `pages-candidate` CI job uploads the candidate as a GitHub
+  Actions artifact only; `.github/workflows/pages.yml` is unchanged.
+- No OAuth implementation, real storage enablement, deploy secret or live Pages switch is added.
+  The artifact accepts callbacks at the same-origin trailing-slash `/RunningCoach/` path required
+  by 01 A3, while callback handling remains A2/A3's responsibility. Owner-approved staging origin,
+  OAuth client/redirect registration, live Home Screen evidence, publication and production
+  callback smoke remain pending owner approval and later batches.
