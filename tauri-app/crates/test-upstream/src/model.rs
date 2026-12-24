@@ -568,6 +568,8 @@ impl SyntheticIntervals {
     pub const RUN_SETTINGS: i64 = 501;
     pub const HOLIDAY_EVENT: i64 = 4_001;
     pub const NOTE_EVENT: i64 = 4_002;
+    pub const LEGACY_ACTIVE_SPAN: i64 = 8_001;
+    pub const LEGACY_RESOLVED_SPAN: i64 = 8_002;
 
     pub fn state() -> UpstreamState {
         let coached = [Self::RUNNER, Self::BLOCKING_RUNNER];
@@ -853,6 +855,29 @@ impl SyntheticIntervals {
         TODAY.parse().expect("synthetic date is valid")
     }
 
+    /// Shared slice-05 negative fixture. These old tags remain ordinary upstream spans.
+    pub fn state_with_legacy_span_tags() -> UpstreamState {
+        let mut state = Self::state();
+        let events = state.events.entry(Self::RUNNER.to_string()).or_default();
+        events.insert(
+            Self::LEGACY_ACTIVE_SPAN,
+            legacy_span_event(
+                Self::LEGACY_ACTIVE_SPAN,
+                "SICK",
+                "runningcoach:injury:v1:active:legacy-a",
+            ),
+        );
+        events.insert(
+            Self::LEGACY_RESOLVED_SPAN,
+            legacy_span_event(
+                Self::LEGACY_RESOLVED_SPAN,
+                "INJURED",
+                "runningcoach:injury:v1:resolved:2026-12-04:legacy-b",
+            ),
+        );
+        state
+    }
+
     pub fn upstream(options: UpstreamOptions) -> crate::FakeIntervalsUpstream {
         crate::FakeIntervalsUpstream::from_state_with_options(Self::state(), options)
     }
@@ -889,6 +914,27 @@ impl SyntheticIntervals {
             [Self::RUNNER, Self::BLOCKING_RUNNER],
             true,
         )
+    }
+}
+
+fn legacy_span_event(id: i64, category: &str, external_id: &str) -> Event {
+    Event {
+        id,
+        category: category.to_string(),
+        start_date_local: "2026-12-01T00:00:00".to_string(),
+        name: Some("Legacy ordinary span".to_string()),
+        plan_folder_id: None,
+        plan_workout_id: None,
+        end_date_local: Some("2026-12-06T00:00:00".to_string()),
+        description: Some("synthetic legacy".to_string()),
+        training_availability: Some("UNAVAILABLE".to_string()),
+        max_training_time: None,
+        can_train_sports: None,
+        kind: None,
+        distance: None,
+        distance_target: None,
+        external_id: Some(external_id.to_string()),
+        workout_doc: None,
     }
 }
 

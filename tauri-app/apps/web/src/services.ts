@@ -1,6 +1,6 @@
 import {
   AdapterServices, type CalendarBridge, type RecoverRequest, type SessionBridge,
-  type SessionSnapshotV1, type Unsubscribe,
+  type SessionSnapshotV1, type SpanEditorTarget, type SpanSaveOperation, type Unsubscribe,
 } from "@runningcoach/ui";
 
 export interface WasmSession {
@@ -12,6 +12,10 @@ export interface WasmSession {
   calendarShowMonth(request: { month: string }): void | Promise<void>;
   calendarSelectFolder(request: { folderId: string | null }): void | Promise<void>;
   calendarSelectEntry(request: { key: string | null }): void | Promise<void>;
+  availabilityOpenSpanEditor(target: SpanEditorTarget): unknown | Promise<unknown>;
+  availabilitySaveSpan(operation: SpanSaveOperation): unknown | Promise<unknown>;
+  availabilityDeleteSpan(request: { checkedRowRef: string }): unknown | Promise<unknown>;
+  availabilityResolveSpan(request: { checkedRowRef: string; end: string }): unknown | Promise<unknown>;
 }
 
 let modulePromise: Promise<WasmSession> | undefined;

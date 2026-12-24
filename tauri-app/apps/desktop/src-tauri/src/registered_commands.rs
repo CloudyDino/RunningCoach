@@ -13,4 +13,8 @@ pub const COMMANDS: &[&str] = &[
     "calendar_select_folder",
     "calendar_select_entry",
     "recover",
+    "availability_open_span_editor",
+    "availability_save_span",
+    "availability_delete_span",
+    "availability_resolve_span",
 ];

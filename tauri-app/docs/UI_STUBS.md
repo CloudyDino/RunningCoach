@@ -141,3 +141,16 @@ The Calendar Svelte screen still consumes its owned UI projection and fixture st
 map the real read snapshot into the visible grid/agenda/drawer, fix the duration/unit differences,
 remove the Calendar read stub bodies, and add the Calendar read Playwright/screenshot assertions.
 No Calendar write route changed: 05-owned move/delete/span members remain unavailable.
+
+## 2026-12-23 — Slice 05 A: checked availability contract
+
+`Services` now exposes one 05-owned `openSpanEditor` ticket issuer and typed `saveSpan`,
+`deleteSpan` and `resolveSpan` refs/results. The shared fixture service consumes the same shape so
+Calendar, Settings and Suggestions no longer pass a raw span mutation as the public production
+contract. `AdapterServices` accepts an optional `AvailabilityBridge` for later composition, but
+neither desktop nor web supplies one in batch A: all four routes emit `UNAVAILABLE`.
+
+Calendar read span DTOs retain external identity, sport limits and strict fresh report state for the
+later editor/recovery holders. The fixture paths are evidence only; no production mutation can fall
+through to them, and the ticketed commands remain disabled until batch B registers the commissioning
+probe and operation gates.

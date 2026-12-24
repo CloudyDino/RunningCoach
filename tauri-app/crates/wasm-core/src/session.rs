@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 use js_sys::Function;
 use runningcoach_app::app_events::Unsubscribe;
+use runningcoach_app::availability_service::{
+    CheckedSpanRowRef, SpanEditorTarget, SpanSaveOperation,
+};
 use runningcoach_app::calendar_holder::{
     CalendarCommandErrorV1, CalendarHolder, CalendarSelectEntryRequestV1,
     CalendarSelectFolderRequestV1, CalendarShowMonthRequestV1,
@@ -626,6 +629,64 @@ pub async fn session_recover(request: JsValue) -> Result<JsValue, JsValue> {
             serde_wasm_bindgen::to_value(&receipt).map_err(|_| CommandErrorV1::failed())
         })
         .map_err(export_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AvailabilityDeleteRequestV1 {
+    checked_row_ref: CheckedSpanRowRef,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AvailabilityResolveRequestV1 {
+    checked_row_ref: CheckedSpanRowRef,
+    end: chrono::NaiveDate,
+}
+
+#[wasm_bindgen(js_name = availabilityOpenSpanEditor)]
+pub async fn availability_open_span_editor(target: JsValue) -> Result<JsValue, JsValue> {
+    let _target: SpanEditorTarget = serde_wasm_bindgen::from_value(target).map_err(|_| {
+        export_error(CommandErrorV1::invalid_input(
+            "The span editor target is invalid.",
+        ))
+    })?;
+    Err(export_error(CommandErrorV1::unavailable()))
+}
+
+#[wasm_bindgen(js_name = availabilitySaveSpan)]
+pub async fn availability_save_span(operation: JsValue) -> Result<JsValue, JsValue> {
+    let _operation: SpanSaveOperation =
+        serde_wasm_bindgen::from_value(operation).map_err(|_| {
+            export_error(CommandErrorV1::invalid_input(
+                "The span save operation is invalid.",
+            ))
+        })?;
+    Err(export_error(CommandErrorV1::unavailable()))
+}
+
+#[wasm_bindgen(js_name = availabilityDeleteSpan)]
+pub async fn availability_delete_span(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: AvailabilityDeleteRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_error(CommandErrorV1::invalid_input(
+                "The checked span row reference is invalid.",
+            ))
+        })?;
+    let _checked = request.checked_row_ref.as_str();
+    Err(export_error(CommandErrorV1::unavailable()))
+}
+
+#[wasm_bindgen(js_name = availabilityResolveSpan)]
+pub async fn availability_resolve_span(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: AvailabilityResolveRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_error(CommandErrorV1::invalid_input(
+                "The span resolution request is invalid.",
+            ))
+        })?;
+    let _checked = (request.checked_row_ref.as_str(), request.end);
+    Err(export_error(CommandErrorV1::unavailable()))
 }
 
 #[wasm_bindgen(js_name = calendarRefresh)]

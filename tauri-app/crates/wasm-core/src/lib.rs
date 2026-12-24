@@ -1,6 +1,8 @@
 //! Browser/WebAssembly entry points into the pure RunningCoach domain core.
 
 #[cfg(target_arch = "wasm32")]
+pub mod browser_availability;
+#[cfg(target_arch = "wasm32")]
 pub mod browser_store;
 #[cfg(target_arch = "wasm32")]
 pub mod browser_transport;
@@ -191,5 +193,57 @@ mod wasm_tests {
             None,
             runningcoach_app::athlete_clock::athlete_date_at(Some("Not/AZone"), instant)
         );
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn availability_exports_stay_unavailable_until_batch_b() {
+        use chrono::NaiveDate;
+        use runningcoach_app::availability_service::{SpanEditorTarget, SpanFields};
+        use runningcoach_data::dtos::AvailabilityCategory;
+        use runningcoach_domain::availability::Availability;
+
+        let target = SpanEditorTarget::New {
+            category: AvailabilityCategory::Holiday,
+            first: NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+            last: NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+        };
+        let operation = runningcoach_app::availability_service::SpanSaveOperation::Create {
+            intent_ref: serde_json::from_str(r#""intent-ref""#).unwrap(),
+            fields: SpanFields::new(
+                AvailabilityCategory::Holiday,
+                NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+                NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+                Availability::Unavailable,
+                None,
+                "Holiday",
+                Option::<String>::None,
+            )
+            .unwrap(),
+        };
+        for _ in 0..100 {
+            let error = crate::session::availability_open_span_editor(
+                serde_wasm_bindgen::to_value(&target).unwrap(),
+            )
+            .await
+            .expect_err("production availability is still disabled");
+            assert_eq!(
+                "UNAVAILABLE",
+                serde_wasm_bindgen::from_value::<crate::session::CommandErrorV1>(error)
+                    .unwrap()
+                    .code
+            );
+
+            let error = crate::session::availability_save_span(
+                serde_wasm_bindgen::to_value(&operation).unwrap(),
+            )
+            .await
+            .expect_err("production availability save is still disabled");
+            assert_eq!(
+                "UNAVAILABLE",
+                serde_wasm_bindgen::from_value::<crate::session::CommandErrorV1>(error)
+                    .unwrap()
+                    .code
+            );
+        }
     }
 }

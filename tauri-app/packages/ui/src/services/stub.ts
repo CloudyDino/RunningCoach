@@ -7,7 +7,8 @@ import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestion
 import { fixtureReadiness } from "./readinessFixtures";
 import type {
   AppEvent, AppState, Athlete, AthleteState, Connection, DeleteReview, GeneratorState, MoveReview, Plan, PlanDraft, PlanReceipt,
-  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, SpanInput,
+  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, Span, SpanInput,
+  SpanEditorTarget, SpanEditorTicket, SpanFields, SpanSaveOperation, SpanWriteResult, SpanWriteSnapshot,
   SuggestionFilter, SuggestionReview, RecoveryKind, Units,
 } from "./types";
 
@@ -24,6 +25,47 @@ function requireValue<T>(value: T | undefined, message: string): T {
 }
 const today = FIXTURE_TODAY;
 
+function spanFields(span: Span): SpanFields {
+  return {
+    category: span.kind === "Illness" ? "SICK" : span.kind === "Injury" ? "INJURED" : "HOLIDAY",
+    first: span.start,
+    last: span.end,
+    availability: span.availability === "Limited" ? "LIMITED"
+      : span.availability === "Normal" ? "NORMAL" : "UNAVAILABLE",
+    capSec: span.availability === "Limited" ? Math.round(span.cap * 60) : undefined,
+    name: span.kind === "Illness" ? "Sick" : span.kind === "Injury" ? "Injury" : "Holiday",
+    note: span.note || undefined,
+  };
+}
+
+function spanFromFields(fields: SpanFields, ongoing: boolean): SpanInput {
+  return {
+    start: fields.first,
+    end: fields.last,
+    kind: fields.category === "SICK" ? "Illness" : fields.category === "INJURED" ? "Injury" : "Holiday",
+    availability: fields.availability === "LIMITED" ? "Limited"
+      : fields.availability === "NORMAL" ? "Normal" : "Unavailable",
+    cap: (fields.capSec ?? 0) / 60,
+    note: fields.note ?? "",
+    ongoing,
+  };
+}
+
+function spanSnapshot(span: Span): SpanWriteSnapshot {
+  const fields = spanFields(span);
+  return {
+    eventId: span.id,
+    category: fields.category,
+    first: fields.first,
+    last: fields.last,
+    availability: fields.availability,
+    capSec: fields.capSec ?? null,
+    name: fields.name,
+    note: fields.note ?? null,
+    externalId: null,
+  };
+}
+
 /** One athlete's synthetic data and the state each Kotlin holder keeps for them, which outlives a tab change. */
 interface World {
   data: AthleteState;
@@ -37,6 +79,7 @@ interface World {
 export class StubServices implements Services {
   private listeners = new Set<(event: AppEvent) => void>();
   private worlds = new Map<string, World>();
+  private checkedRows = new Map<string, string>();
   private state: Omit<AppState, "athlete" | "today" | "dashboard" | "calendar" | "generator" | "suggestions" | "realign" | "timeOff">;
   private nextId = 0;
   private failNext: boolean;
@@ -61,6 +104,10 @@ export class StubServices implements Services {
   }
 
   private world(data: AthleteState): World {
+    for (const span of data.spans) {
+      span.checkedRowRef = `row-${++this.nextId}`;
+      this.checkedRows.set(span.checkedRowRef, span.id);
+    }
     const { units, ceiling } = this.state.preferences;
     const world: World = {
       data, draft: draftDefaults(data, today, units, ceiling), draftRevision: 0,
@@ -293,31 +340,82 @@ export class StubServices implements Services {
     }, "Calendar");
   }
 
+  // BACKEND: 05's shared AvailabilityService and server-issued refs.
+  async openSpanEditor(target: SpanEditorTarget): Promise<SpanEditorTicket> {
+    await wait(this.latency / 3);
+    if (target.kind === "new") {
+      return {
+        ticketRef: `ticket-${++this.nextId}`,
+        fields: {
+          category: target.category,
+          first: target.first,
+          last: target.last,
+          availability: "UNAVAILABLE",
+          name: target.category === "SICK" ? "Sick" : target.category === "INJURED" ? "Injury" : "Holiday",
+        },
+        allowedActions: target.category === "HOLIDAY" ? ["create"] : ["create", "report"],
+        createReportIntentRef: `intent-${++this.nextId}`,
+        checkedRowRef: null,
+        refusal: null,
+      };
+    }
+    const spanId = this.checkedRows.get(target.checkedRowRef);
+    const span = requireValue(this.athlete.spans.find(item => item.id === spanId), "Time off no longer exists.");
+    return {
+      ticketRef: `ticket-${++this.nextId}`,
+      fields: spanFields(span),
+      allowedActions: span.ongoing ? ["edit", "delete", "resolve"] : ["edit", "delete"],
+      createReportIntentRef: null,
+      checkedRowRef: target.checkedRowRef,
+      refusal: null,
+    };
+  }
+
   // BACKEND: TimeOffHolder, AwayPeriodsHolder, SpanEditorHolder and runningcoach-data calendar writes.
-  saveSpan(span: SpanInput, id?: string) {
+  saveSpan(operation: SpanSaveOperation): Promise<SpanWriteResult> {
     return this.write(() => {
-      if (span.end < span.start) throw new Error("The end date must be on or after the start date.");
-      if (id) requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
+      if (operation.fields.last < operation.fields.first) throw new Error("The end date must be on or after the start date.");
+      const id = operation.kind === "edit" ? this.checkedRows.get(operation.checkedRowRef) : undefined;
+      if (operation.kind === "edit" && !id) throw new Error("Review the time off entry again.");
+      const previous = id
+        ? requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.")
+        : undefined;
       const spanId = id ?? `span-${++this.nextId}`;
-      this.athlete.spans = [...this.athlete.spans.filter(s => s.id !== id), { ...clone(span), id: spanId }];
+      const span = spanFromFields(operation.fields, operation.kind === "report");
+      if (previous?.kind === "Away") span.kind = "Away";
+      if (operation.kind === "edit") this.checkedRows.delete(operation.checkedRowRef);
+      const checkedRowRef = `row-${++this.nextId}`;
+      this.checkedRows.set(checkedRowRef, spanId);
+      this.athlete.spans = [...this.athlete.spans.filter(s => s.id !== id), { ...span, id: spanId, checkedRowRef }];
       const firstQuality = span.ongoing && this.athlete.workouts.find(w => w.day >= today && ["Threshold", "Intervals"].includes(w.kind));
       if (firstQuality) this.athlete.suggestions.push({ id: `return-${spanId}`, group: "Quality", title: "Ease back into running",
         reason: `A new ${span.kind.toLowerCase()} report is open. Keep the next quality session easy.`,
         workoutId: firstQuality.id, action: "ease", status: "Open" });
+      return { kind: "saved", span: spanSnapshot({ ...span, id: spanId }) };
     }, "Calendar");
   }
 
   // BACKEND: TimeOffHolder and runningcoach-data calendar writes.
-  deleteSpan(id: string) {
-    return this.write(() => { this.athlete.spans = this.athlete.spans.filter(s => s.id !== id); }, "Calendar");
+  deleteSpan(id: string): Promise<SpanWriteResult> {
+    return this.write(() => {
+      const spanId = requireValue(this.checkedRows.get(id), "Review the time off entry again.");
+      this.checkedRows.delete(id);
+      this.athlete.spans = this.athlete.spans.filter(s => s.id !== spanId);
+      return { kind: "removed" };
+    }, "Calendar");
   }
 
   // BACKEND: SuggestionsHolder injury resolution and runningcoach-data calendar writes.
-  resolveSpan(id: string, end: Day) {
+  resolveSpan(id: string, end: Day): Promise<SpanWriteResult> {
     return this.write(() => {
-      const span = requireValue(this.athlete.spans.find(s => s.id === id), "Time off no longer exists.");
+      const spanId = requireValue(this.checkedRows.get(id), "Review the time off entry again.");
+      const span = requireValue(this.athlete.spans.find(s => s.id === spanId), "Time off no longer exists.");
       if (end < span.start || end > today) throw new Error("Choose a date between the start date and today.");
       Object.assign(span, { end, resolved: true, ongoing: false });
+      this.checkedRows.delete(id);
+      span.checkedRowRef = `row-${++this.nextId}`;
+      this.checkedRows.set(span.checkedRowRef, span.id);
+      return { kind: "saved", span: spanSnapshot(span) };
     }, "Calendar");
   }
 

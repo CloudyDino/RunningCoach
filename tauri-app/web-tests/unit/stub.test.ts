@@ -174,7 +174,16 @@ describe("calendar and plan input", () => {
   it("keeps an edited span's own dates", async () => {
     const w = world();
     const span = w.current.athlete.spans.find(s => s.note === "Autumn trip")!;
-    await w.service.saveSpan({ ...span, note: "Autumn break" }, span.id);
+    await expect(w.service.openSpanEditor({ kind: "existing", checkedRowRef: span.id }))
+      .rejects.toThrow("Time off no longer exists.");
+    const ticket = await w.service.openSpanEditor({ kind: "existing", checkedRowRef: span.checkedRowRef! });
+    const operation = {
+      kind: "edit",
+      checkedRowRef: ticket.checkedRowRef!,
+      fields: { ...ticket.fields!, note: "Autumn break" },
+    } as const;
+    await w.service.saveSpan(operation);
+    await expect(w.service.saveSpan(operation)).rejects.toThrow("Review the time off entry again.");
     expect(w.current.athlete.spans.find(s => s.id === span.id)).toMatchObject({ start: "2026-11-06", end: "2026-11-08", note: "Autumn break" });
     expect(w.current.timeOff.older.map(s => s.note)).toContain("Autumn break");
   });

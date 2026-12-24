@@ -76,6 +76,43 @@ describe("Services adapter", () => {
     });
   });
 
+  it("keeps every production availability write route disabled", async () => {
+    const services = new AdapterServices({
+      subscribe: () => () => {},
+      snapshot: async () => snapshot(0, 0),
+      recover: async () => {},
+    });
+    const target = {
+      kind: "new" as const,
+      category: "HOLIDAY" as const,
+      first: "2026-12-21",
+      last: "2026-12-21",
+    };
+    await expect(services.openSpanEditor(target)).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      member: "openSpanEditor",
+    });
+    await expect(services.saveSpan({
+      kind: "create",
+      intentRef: "ref",
+      fields: {
+        category: "HOLIDAY",
+        first: "2026-12-21",
+        last: "2026-12-21",
+        availability: "UNAVAILABLE",
+        name: "Holiday",
+      },
+    })).rejects.toMatchObject({ code: "UNAVAILABLE", member: "saveSpan" });
+    await expect(services.deleteSpan("row-ref")).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      member: "deleteSpan",
+    });
+    await expect(services.resolveSpan("row-ref", "2026-12-21")).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      member: "resolveSpan",
+    });
+  });
+
   it("routes Calendar intents and refresh through the 04 bridge", async () => {
     const current = vi.fn(async () => {});
     const calendarSnapshot = { schemaVersion: 1, revision: 7, marker: "calendar" } as never;

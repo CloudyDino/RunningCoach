@@ -5,6 +5,9 @@
 //! frontend grows: VDOT from a race, the pace zones one VDOT implies, decimal/pace/duration presentation, the race
 //! distance band, and plan-week counting. More commands land as the generator and rules engine are ported.
 
+use runningcoach_app::availability_service::{
+    CheckedSpanRowRef, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResultV1,
+};
 use runningcoach_app::calendar_holder::{
     CalendarCommandErrorV1, CalendarSelectEntryRequestV1, CalendarSelectFolderRequestV1,
     CalendarShowMonthRequestV1,
@@ -212,6 +215,35 @@ async fn recover(
         .await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn availability_open_span_editor(
+    _target: SpanEditorTarget,
+) -> Result<SpanEditorTicket, CommandErrorV1> {
+    Err(CommandErrorV1::unavailable())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn availability_save_span(
+    _operation: SpanSaveOperation,
+) -> Result<SpanWriteResultV1, CommandErrorV1> {
+    Err(CommandErrorV1::unavailable())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn availability_delete_span(
+    _checked_row_ref: CheckedSpanRowRef,
+) -> Result<SpanWriteResultV1, CommandErrorV1> {
+    Err(CommandErrorV1::unavailable())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+async fn availability_resolve_span(
+    _checked_row_ref: CheckedSpanRowRef,
+    _end: chrono::NaiveDate,
+) -> Result<SpanWriteResultV1, CommandErrorV1> {
+    Err(CommandErrorV1::unavailable())
+}
+
 fn application_context<R: tauri::Runtime>() -> tauri::Context<R> {
     tauri::generate_context!()
 }
@@ -254,6 +286,10 @@ pub fn run() {
             calendar_select_folder,
             calendar_select_entry,
             recover,
+            availability_open_span_editor,
+            availability_save_span,
+            availability_delete_span,
+            availability_resolve_span,
         ])
         .run(application_context())
         .expect("error while running tauri application");
@@ -292,6 +328,19 @@ mod tests {
         let dto = race_evaluation::zones(40.0).expect("valid VDOT");
         assert!(!dto.e.fast_display.ends_with(":60"));
         assert!(!dto.e.slow_display.ends_with(":60"));
+    }
+
+    #[test]
+    fn availability_commands_are_registered_but_unavailable_until_batch_b() {
+        let error = tauri::async_runtime::block_on(availability_open_span_editor(
+            runningcoach_app::availability_service::SpanEditorTarget::New {
+                category: runningcoach_data::dtos::AvailabilityCategory::Holiday,
+                first: chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+                last: chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+            },
+        ))
+        .expect_err("batch A keeps the production route disabled");
+        assert_eq!("UNAVAILABLE", error.code);
     }
 
     #[test]
@@ -343,7 +392,11 @@ mod tests {
                 calendar_show_month,
                 calendar_select_folder,
                 calendar_select_entry,
-                recover
+                recover,
+                availability_open_span_editor,
+                availability_save_span,
+                availability_delete_span,
+                availability_resolve_span
             ])
             .build(application_context())
             .expect("test app");

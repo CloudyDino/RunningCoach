@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-availability-delete-span"
+description = "Enables the availability_delete_span command without any pre-configured scope."
+commands.allow = ["availability_delete_span"]
+
+[[permission]]
+identifier = "deny-availability-delete-span"
+description = "Denies the availability_delete_span command without any pre-configured scope."
+commands.deny = ["availability_delete_span"]

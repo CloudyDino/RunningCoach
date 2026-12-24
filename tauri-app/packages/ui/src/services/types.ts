@@ -82,7 +82,56 @@ export interface Loadable<T> { loading: boolean; error?: string; value?: T }
 export type SpanKind = "Away" | "Holiday" | "Injury" | "Illness";
 export type Availability = "Normal" | "Limited" | "Unavailable";
 export interface SpanInput { start: Day; end: Day; kind: SpanKind; availability: Availability; cap: number; note: string; ongoing?: boolean }
-export interface Span extends SpanInput { id: string; resolved?: boolean; description?: string }
+export interface Span extends SpanInput { id: string; checkedRowRef?: string; resolved?: boolean; description?: string }
+export type SpanEditorCategory = "SICK" | "INJURED" | "HOLIDAY";
+export type SpanEditorAvailability = "NORMAL" | "LIMITED" | "UNAVAILABLE";
+export interface SpanFields {
+  category: SpanEditorCategory;
+  first: Day;
+  last: Day;
+  availability: SpanEditorAvailability;
+  capSec?: number;
+  name: string;
+  note?: string;
+}
+export type SpanEditorTarget =
+  | { kind: "new"; category: SpanEditorCategory; first: Day; last: Day }
+  | { kind: "existing"; checkedRowRef: string };
+export type SpanEditorAction = "create" | "report" | "edit" | "delete" | "resolve";
+export interface SpanEditorTicket {
+  ticketRef: string;
+  fields: SpanFields | null;
+  allowedActions: SpanEditorAction[];
+  createReportIntentRef: string | null;
+  checkedRowRef: string | null;
+  refusal: { code: string; reason: string } | null;
+}
+export type SpanSaveOperation =
+  | { kind: "create" | "report"; intentRef: string; fields: SpanFields }
+  | { kind: "edit"; checkedRowRef: string; fields: SpanFields };
+export interface SpanWriteSnapshot {
+  eventId: string;
+  category: SpanEditorCategory;
+  first: Day;
+  last: Day;
+  availability: SpanEditorAvailability;
+  capSec: number | null;
+  name: string;
+  note: string | null;
+  externalId: string | null;
+}
+export type SpanWriteResult =
+  | { kind: "saved"; span: SpanWriteSnapshot }
+  | { kind: "alreadyThere" }
+  | { kind: "changed"; fresh: SpanWriteSnapshot }
+  | { kind: "stale"; message: string; fresh: SpanWriteSnapshot | null }
+  | { kind: "gone" }
+  | { kind: "removed" }
+  | { kind: "unconfirmed"; message: string; span: SpanWriteSnapshot | null; pendingId: string | null; externalId: string | null }
+  | { kind: "notThere" }
+  | { kind: "notWritable" | "refused"; reason: string }
+  | { kind: "failed"; message: string }
+  | { kind: "busy" };
 /** Kotlin TimeOffState: current and upcoming spans, then older ones, newest first. */
 export interface TimeOffState { current: Span[]; older: Span[] }
 
@@ -136,6 +185,7 @@ export interface CalendarReadEntry {
 export interface CalendarReadSpan {
   key: string; eventId: string; day: Day; first: Day; last: Day; kind: string; name: string;
   note: string | null; availability: string; capSec: number | null; label: string; title: string; dates: string;
+  canTrainSports: string[] | null; externalId: string | null; injuryReport: boolean; injuryResolvedOn: Day | null;
   starts: boolean; ends: boolean; showsLabel: boolean;
 }
 export type CalendarReadSelection =
@@ -313,9 +363,10 @@ export interface Services {
   moveWorkout(review: MoveReview, deviation?: string): Promise<void>;
   checkDelete(workoutId: string): Promise<DeleteReview>;
   deleteWorkout(id: string): Promise<void>;
-  saveSpan(span: SpanInput, id?: string): Promise<void>;
-  deleteSpan(id: string): Promise<void>;
-  resolveSpan(id: string, end: Day): Promise<void>;
+  openSpanEditor(target: SpanEditorTarget): Promise<SpanEditorTicket>;
+  saveSpan(operation: SpanSaveOperation): Promise<SpanWriteResult>;
+  deleteSpan(checkedRowRef: string): Promise<SpanWriteResult>;
+  resolveSpan(checkedRowRef: string, end: Day): Promise<SpanWriteResult>;
 
   updateDraft(edit: PlanDraftEdit): Promise<void>;
   addRaceResult(result: RaceResult): Promise<void>;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-availability-save-span"
+description = "Enables the availability_save_span command without any pre-configured scope."
+commands.allow = ["availability_save_span"]
+
+[[permission]]
+identifier = "deny-availability-save-span"
+description = "Denies the availability_save_span command without any pre-configured scope."
+commands.deny = ["availability_save_span"]
