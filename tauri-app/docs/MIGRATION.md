@@ -272,6 +272,23 @@ The F3 batch adds the one-to-one session modules from the Kotlin app:
   status/volume, upstream span coverage, agenda rows, unapplied-plan behavior, folder alignment
   and exclusive-end cases from oracle `38fc347a`.
 
+### App — Dashboard read inputs batch A (slice 02, 2026-12-23)
+
+- `DashboardHolder.kt`'s read-input phase maps to `dashboard_holder.rs`: one captured
+  owner/athlete/selection-epoch scope supplies the explicit identity for the plan, 12-week
+  activity and wellness reads, and the athlete-local two-week-ahead wellness end. Plan-context
+  reads use that same athlete for the widened event window and the connected owner for folders
+  and workouts.
+- A failed owner-folder read remains an explicit result so the later holder can retain only the
+  matching-local fallback. Workout and event failures remain phase errors. A stale A→B→A
+  selection is rejected from the captured epoch before the read result is returned.
+- `DashboardFigures.kt`'s pure `weekProgress` maps to `dashboard_figures.rs::week_progress`,
+  consuming 04 A's `DayEntry`/`EntryState` and returning the exact run/planned/done/missed/to-go
+  contract for 01 A4. This batch has no holder publication, Svelte, bridge or write behavior.
+- `tests/dashboard_read_inputs.rs` drives the real `IntervalsClient` and F1 `NativeTransport`
+  through F5b's loopback fake. It asserts exact athlete/owner GET paths, date ranges, zero
+  writes, A→B→A rejection and the retained owner-folder failure.
+
 ### Domain — the `RuleFixtures` fixture batch (batch 40)
 
 - **Batch 40 (sub-batch A, 2026-12-21):** the JVM-only fixture infrastructure and the five JVM-only rule
@@ -439,7 +456,7 @@ updates. Node Wasm tests remain available without the browser feature.
 |---|---|
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
-| `crates/app` | 107 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
+| `crates/app` | 109 unit + 8 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`) |
 | `apps/desktop` | 8 |
 | `crates/wasm-core` | 1 native; 19 Node Wasm; 27 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 35 native-only |

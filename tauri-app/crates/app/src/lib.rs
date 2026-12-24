@@ -34,6 +34,8 @@ pub mod athlete_selection;
 pub mod calendar_agenda;
 pub mod calendar_month;
 pub mod connected_session;
+pub mod dashboard_figures;
+pub mod dashboard_holder;
 pub mod encoded_steps;
 pub mod history_analysis;
 pub mod moved_events;
