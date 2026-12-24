@@ -2277,3 +2277,42 @@ batches. Decisions:
   owner-folder partial-read path. No public bridge, adapter, Svelte state or write endpoint is
   added.
 
+## 2026-12-23 — Slice 00 F6b: exact journal mutations, recovery dispatch and write matrix
+
+- **The browser journal is a Rust-authorized IndexedDB transaction.** `BrowserOwnerStore` publishes
+  `begin(intent) -> PendingIntent`, `advance(exact_intent, progress) -> PendingIntent`,
+  `expand(previous, next) -> PendingIntent`, `finish(exact_intent)` and
+  `with_pending(scope, exact_intent, f)`. IndexedDB only performs the atomic put/delete; Rust
+  callbacks decode every intent, validate typed reservations and metadata, compare the exact
+  pending value, and decide `committed`, `stale` or `conflict`. Progress is stored in the
+  operation-owned details object's `progress` field. Expansion keeps the same id, operation and
+  details, and may only add resources. All calls require `Ready`.
+- **`with_pending` is the only guarded preference seam for an in-flight write.** It acquires the
+  stable owner/athlete Web Locks once, rechecks that the exact intent is still stored, and supplies
+  `PendingWriteContext::{load, update}`. The context permits that exact reservation in preference
+  CAS but rejects every other overlapping intent. A caller must use the context methods rather
+  than reacquiring `PreferencesAccess` while the guard is held.
+- **F4 remains the single recovery dispatcher.** `BrowserOwnerStore` implements F4's
+  `PendingIntentLookup::find(pending_id)` by reading and validating the owner-local stored intent;
+  a missing/foreign id returns `None`, while unavailable safety history returns a port failure.
+  F4's `RecoveryRouter` still owns registration, operation lookup and the
+  `check`/`sendAgain`/`release` attestation contract. Operation slices register F4's
+  `RecoveryHandler` and use the journal ABI to reconcile or finish the exact intent.
+- **The write matrix has one reusable owner in `runningcoach-test-upstream`.** Operation slices
+  implement the async `MatrixWritePath::{upstream, execute, recover}` futures and call the same
+  `WriteMatrix` for a clean baseline, per-write `MatrixFault` (`land_then_fail`,
+  `land_then_disconnect`, `drop_write`, `transport_failure`), attempted-versus-landed assertions,
+  no-write recovery, and `BlindPostReplayCheck`. The F5b fake remains the only upstream
+  state/fault implementation.
+  F6b's reference-create row exercises the driver; 03/05/06 add operation rows only.
+- **Clear fails closed.** `clear_safety_history` is possible only while ready and journal-empty, or
+  before any trace exists. A durable pending intent blocks clear from another tab. If eviction or
+  another ambiguous failure leaves a marker without a valid database, status is
+  `LostOrUnreadable` and clear refuses; it does not silently reset the history.
+- **Tests:** `runningcoach-test-upstream` is 35 → 39 native tests; after F4, the real-browser
+  `runningcoach-wasm-core` suite is 27 → 34 (19 Node cases remain unchanged). The new browser
+  evidence covers exact begin/advance/expand/finish, guarded scoped patches, F4-router
+  attestation/unsupported/foreign-id behavior, exact settlement through a registered handler,
+  pending clear refusal, eviction and empty destructive clear. The merged `cargo test --workspace`
+  run reports 1,247 passing tests and 1 ignored helper.
+

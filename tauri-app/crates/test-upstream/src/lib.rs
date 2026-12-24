@@ -11,6 +11,8 @@ mod model;
 mod profile;
 #[cfg(not(target_arch = "wasm32"))]
 mod server;
+#[cfg(not(target_arch = "wasm32"))]
+mod write_matrix;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use handler::{
@@ -29,5 +31,10 @@ pub use model::{
 pub use profile::{FixedClock, TestProfile};
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::LoopbackUpstream;
+#[cfg(not(target_arch = "wasm32"))]
+pub use write_matrix::{
+    assert_outcome_matches_landed, BlindPostReplayCheck, MatrixFault, MatrixFuture,
+    MatrixObservation, MatrixOutcome, MatrixRecoveryAction, MatrixWritePath, WriteMatrix,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use UpstreamFailure as UpstreamTransportFailure;

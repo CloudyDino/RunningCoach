@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
+use crate::session::{PendingIntentLookup, RecoveryPortFailure};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StoreMeta {
@@ -65,6 +67,7 @@ struct ValidSnapshot {
 pub struct BrowserStoreError {
     message: String,
     lost_or_unreadable: bool,
+    not_found: bool,
 }
 
 impl BrowserStoreError {
@@ -72,6 +75,7 @@ impl BrowserStoreError {
         Self {
             message: message.to_string(),
             lost_or_unreadable: true,
+            not_found: false,
         }
     }
 
@@ -79,6 +83,7 @@ impl BrowserStoreError {
         Self {
             message: message.into(),
             lost_or_unreadable: true,
+            not_found: false,
         }
     }
 
@@ -86,6 +91,7 @@ impl BrowserStoreError {
         Self {
             message: "browser safety history changed; review the operation again".to_string(),
             lost_or_unreadable: false,
+            not_found: false,
         }
     }
 
@@ -93,6 +99,15 @@ impl BrowserStoreError {
         Self {
             message: "browser write lock is busy".to_string(),
             lost_or_unreadable: false,
+            not_found: false,
+        }
+    }
+
+    fn not_found(id: &str) -> Self {
+        Self {
+            message: format!("pending write {id} was not found for this owner"),
+            lost_or_unreadable: false,
+            not_found: true,
         }
     }
 }
@@ -104,6 +119,33 @@ impl std::fmt::Display for BrowserStoreError {
 }
 
 impl std::error::Error for BrowserStoreError {}
+
+impl BrowserOwnerStore {
+    fn recovery_failure(error: BrowserStoreError) -> RecoveryPortFailure {
+        if error.not_found {
+            RecoveryPortFailure::failed()
+        } else if error.lost_or_unreadable {
+            RecoveryPortFailure::unavailable()
+        } else {
+            RecoveryPortFailure::failed()
+        }
+    }
+}
+
+impl PendingIntentLookup for BrowserOwnerStore {
+    fn find<'a>(
+        &'a self,
+        pending_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PendingIntent>, RecoveryPortFailure>> {
+        Box::pin(async move {
+            match self.pending_by_id(pending_id).await {
+                Ok(intent) => Ok(Some(intent)),
+                Err(error) if error.not_found => Ok(None),
+                Err(error) => Err(Self::recovery_failure(error)),
+            }
+        })
+    }
+}
 
 /// One owner's IndexedDB safety state, scoped access, commissioning probes and read-only journal.
 #[wasm_bindgen]
@@ -172,6 +214,72 @@ impl BrowserOwnerStore {
                     .map_err(|_| BrowserStoreError::unavailable("could not encode preferences"))
             })
             .map_err(export_error)
+    }
+
+    #[wasm_bindgen(js_name = begin)]
+    pub async fn begin_export(&self, intent: JsValue) -> Result<JsValue, JsValue> {
+        let intent: PendingIntent = serde_wasm_bindgen::from_value(intent)
+            .map_err(|_| error("the pending intent is invalid"))?;
+        self.begin(&intent)
+            .await
+            .and_then(|intent| {
+                serde_wasm_bindgen::to_value(&intent).map_err(|_| {
+                    BrowserStoreError::unavailable("could not encode the pending intent")
+                })
+            })
+            .map_err(export_error)
+    }
+
+    #[wasm_bindgen(js_name = advance)]
+    pub async fn advance_export(
+        &self,
+        exact_intent: JsValue,
+        progress: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let exact: PendingIntent = serde_wasm_bindgen::from_value(exact_intent)
+            .map_err(|_| error("the exact pending intent is invalid"))?;
+        let progress = serde_wasm_bindgen::from_value(progress)
+            .map_err(|_| error("the pending intent progress is invalid"))?;
+        self.advance(&exact, progress)
+            .await
+            .and_then(|intent| {
+                serde_wasm_bindgen::to_value(&intent).map_err(|_| {
+                    BrowserStoreError::unavailable("could not encode the pending intent")
+                })
+            })
+            .map_err(export_error)
+    }
+
+    #[wasm_bindgen(js_name = expand)]
+    pub async fn expand_export(
+        &self,
+        previous: JsValue,
+        next: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let previous: PendingIntent = serde_wasm_bindgen::from_value(previous)
+            .map_err(|_| error("the previous pending intent is invalid"))?;
+        let next: PendingIntent = serde_wasm_bindgen::from_value(next)
+            .map_err(|_| error("the expanded pending intent is invalid"))?;
+        self.expand(&previous, &next)
+            .await
+            .and_then(|intent| {
+                serde_wasm_bindgen::to_value(&intent).map_err(|_| {
+                    BrowserStoreError::unavailable("could not encode the pending intent")
+                })
+            })
+            .map_err(export_error)
+    }
+
+    #[wasm_bindgen(js_name = finish)]
+    pub async fn finish_export(&self, exact_intent: JsValue) -> Result<(), JsValue> {
+        let exact: PendingIntent = serde_wasm_bindgen::from_value(exact_intent)
+            .map_err(|_| error("the exact pending intent is invalid"))?;
+        self.finish(&exact).await.map_err(export_error)
+    }
+
+    #[wasm_bindgen(js_name = clear)]
+    pub async fn clear_export(&self) -> Result<(), JsValue> {
+        self.clear_safety_history().await.map_err(export_error)
     }
 }
 
@@ -317,6 +425,146 @@ impl BrowserOwnerStore {
             .collect())
     }
 
+    pub async fn begin(&self, intent: &PendingIntent) -> Result<PendingIntent, BrowserStoreError> {
+        validate_intent(intent)?;
+        self.require_ready().await?;
+        let _lease = self
+            .acquire_locks(&lock_names(&self.owner_id, &intent.resources))
+            .await?;
+        self.mutate_intent("begin", intent, intent).await?;
+        Ok(intent.clone())
+    }
+
+    pub async fn advance(
+        &self,
+        exact: &PendingIntent,
+        progress: serde_json::Value,
+    ) -> Result<PendingIntent, BrowserStoreError> {
+        validate_intent(exact)?;
+        let mut next = exact.clone();
+        let details = next
+            .details
+            .as_object_mut()
+            .ok_or_else(|| BrowserStoreError::invalid("pending intent details are invalid"))?;
+        details.insert("progress".to_string(), progress);
+        validate_intent(&next)?;
+        self.require_ready().await?;
+        let _lease = self
+            .acquire_locks(&lock_names(&self.owner_id, &exact.resources))
+            .await?;
+        self.mutate_intent("advance", exact, &next).await?;
+        Ok(next)
+    }
+
+    pub async fn expand(
+        &self,
+        previous: &PendingIntent,
+        next: &PendingIntent,
+    ) -> Result<PendingIntent, BrowserStoreError> {
+        validate_expansion(previous, next)?;
+        self.require_ready().await?;
+        let combined = ResourceSet::new(
+            previous
+                .resources
+                .iter()
+                .chain(next.resources.iter())
+                .cloned(),
+        );
+        let _lease = self
+            .acquire_locks(&lock_names(&self.owner_id, &combined))
+            .await?;
+        self.mutate_intent("expand", previous, next).await?;
+        Ok(next.clone())
+    }
+
+    pub async fn finish(&self, exact: &PendingIntent) -> Result<(), BrowserStoreError> {
+        validate_intent(exact)?;
+        self.require_ready().await?;
+        let _lease = self
+            .acquire_locks(&lock_names(&self.owner_id, &exact.resources))
+            .await?;
+        self.mutate_intent("finish", exact, exact).await
+    }
+
+    pub async fn clear_safety_history(&self) -> Result<(), BrowserStoreError> {
+        let _lease = self.acquire_locks(&owner_lock_set(&self.owner_id)).await?;
+        match self.store_status().await? {
+            StoreStatus::Ready => {
+                if !self.valid_snapshot().await?.intents.is_empty() {
+                    return Err(BrowserStoreError::busy());
+                }
+            }
+            StoreStatus::Uninitialized => {}
+            StoreStatus::LostOrUnreadable => {
+                return Err(BrowserStoreError::unavailable(
+                    "lost browser safety history cannot be cleared silently",
+                ));
+            }
+        }
+        let promise =
+            clear_owner_database(&self.database_name, &self.marker_key).map_err(|_| {
+                BrowserStoreError::unavailable("could not clear browser safety history")
+            })?;
+        JsFuture::from(promise).await.map_err(|_| {
+            BrowserStoreError::unavailable("browser safety history clear did not commit")
+        })?;
+        if self.store_status().await? != StoreStatus::Uninitialized {
+            return Err(BrowserStoreError::unavailable(
+                "browser safety history was not cleared",
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn with_pending<'a, T, F>(
+        &'a self,
+        scope: &'a ResourceSet,
+        exact: &'a PendingIntent,
+        f: F,
+    ) -> Result<T, BrowserStoreError>
+    where
+        F: FnOnce(PendingWriteContext<'a>) -> BoxFuture<'a, Result<T, BrowserStoreError>>,
+    {
+        validate_intent(exact)?;
+        if !scope_covers(&exact.resources, scope) {
+            return Err(BrowserStoreError::invalid(
+                "the guarded scope is outside the exact pending intent",
+            ));
+        }
+        self.require_ready().await?;
+        let _lease = self
+            .acquire_locks(&lock_names(&self.owner_id, &exact.resources))
+            .await?;
+        self.require_exact_intent(exact, scope).await?;
+        f(PendingWriteContext {
+            store: self,
+            exact,
+            scope,
+        })
+        .await
+    }
+
+    pub(crate) async fn pending_by_id(&self, id: &str) -> Result<PendingIntent, BrowserStoreError> {
+        if id.trim().is_empty() {
+            return Err(BrowserStoreError::invalid("a pending identity is required"));
+        }
+        match self.store_status().await? {
+            StoreStatus::Ready => {}
+            StoreStatus::Uninitialized => return Err(BrowserStoreError::not_found(id)),
+            StoreStatus::LostOrUnreadable => {
+                return Err(BrowserStoreError::unavailable(
+                    "browser safety history is lost or unreadable",
+                ));
+            }
+        }
+        self.valid_snapshot()
+            .await?
+            .intents
+            .into_iter()
+            .find(|intent| intent.id == id)
+            .ok_or_else(|| BrowserStoreError::not_found(id))
+    }
+
     async fn load_scoped_value(
         &self,
         scope: &ResourceSet,
@@ -412,7 +660,21 @@ impl BrowserOwnerStore {
         require_scope(scope)?;
         let locks = lock_names(&self.owner_id, scope);
         let _lease = self.acquire_locks(&locks).await?;
-        let mut previous = self.load_scoped_value(scope).await?;
+        self.update_scoped_value_locked(scope, transform, None)
+            .await
+    }
+
+    async fn update_scoped_value_locked(
+        &self,
+        scope: &ResourceSet,
+        transform: SharedPreferencesTransform,
+        exact_intent: Option<&PendingIntent>,
+    ) -> Result<AppPreferences, BrowserStoreError> {
+        require_scope(scope)?;
+        let mut previous = match exact_intent {
+            Some(exact) => self.load_scoped_for_intent(scope, exact).await?,
+            None => self.load_scoped_value(scope).await?,
+        };
         loop {
             let next = transform(previous.clone());
             if next.owner_athlete_id.as_deref() != Some(&self.owner_id) {
@@ -445,6 +707,7 @@ impl BrowserOwnerStore {
                 })
                     as Box<dyn FnMut(String) -> Result<(), JsValue>>);
             let scope_for_conflict = scope.clone();
+            let exact_for_conflict = exact_intent.cloned();
             let meta_validation =
                 Closure::wrap(Box::new(move |text: String| -> Result<(), JsValue> {
                     let meta: StoreMeta = serde_json::from_str(&text)
@@ -466,6 +729,9 @@ impl BrowserOwnerStore {
                         .map_err(|_| error("a pending write is corrupt"))?;
                     validate_intent_resource_overlaps(&intent)
                         .map_err(|_| error("a pending write is corrupt"))?;
+                    if exact_for_conflict.as_ref() == Some(&intent) {
+                        return Ok(false);
+                    }
                     Ok(resources_conflict(&scope_for_conflict, &intent.resources))
                 },
             )
@@ -493,7 +759,10 @@ impl BrowserOwnerStore {
                 "committed" => return Ok(next),
                 "conflict" => return Err(BrowserStoreError::busy()),
                 "stale" => {
-                    let fresh = self.load_scoped_value(scope).await?;
+                    let fresh = match exact_intent {
+                        Some(exact) => self.load_scoped_for_intent(scope, exact).await?,
+                        None => self.load_scoped_value(scope).await?,
+                    };
                     let moved = changed_resources(&previous, &fresh);
                     if resources_conflict(scope, &moved) {
                         return Err(BrowserStoreError::stale());
@@ -506,6 +775,123 @@ impl BrowserOwnerStore {
                     ))
                 }
             }
+        }
+    }
+
+    async fn load_scoped_for_intent(
+        &self,
+        scope: &ResourceSet,
+        exact: &PendingIntent,
+    ) -> Result<AppPreferences, BrowserStoreError> {
+        self.require_exact_intent(exact, scope).await?;
+        Ok(self.valid_snapshot().await?.state.state)
+    }
+
+    async fn require_exact_intent(
+        &self,
+        exact: &PendingIntent,
+        scope: &ResourceSet,
+    ) -> Result<(), BrowserStoreError> {
+        validate_intent(exact)?;
+        if !scope_covers(&exact.resources, scope) {
+            return Err(BrowserStoreError::invalid(
+                "the guarded scope is outside the exact pending intent",
+            ));
+        }
+        let snapshot = self.valid_snapshot().await?;
+        let Some(stored) = snapshot.intents.iter().find(|intent| intent.id == exact.id) else {
+            return Err(BrowserStoreError::stale());
+        };
+        if stored != exact {
+            return Err(BrowserStoreError::stale());
+        }
+        if snapshot
+            .intents
+            .iter()
+            .any(|intent| intent.id != exact.id && resources_conflict(scope, &intent.resources))
+        {
+            return Err(BrowserStoreError::busy());
+        }
+        Ok(())
+    }
+
+    async fn require_ready(&self) -> Result<(), BrowserStoreError> {
+        if self.store_status().await? != StoreStatus::Ready {
+            return Err(BrowserStoreError::unavailable(
+                "browser safety history is not ready",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn mutate_intent(
+        &self,
+        action: &str,
+        exact: &PendingIntent,
+        next: &PendingIntent,
+    ) -> Result<(), BrowserStoreError> {
+        validate_intent(exact)?;
+        validate_intent(next)?;
+        let action = action.to_string();
+        let action_for_validation = action.clone();
+        let exact_for_validation = exact.clone();
+        let next_for_validation = next.clone();
+        let meta_validation = Closure::wrap(Box::new(move |text: String| -> Result<(), JsValue> {
+            let meta: StoreMeta = serde_json::from_str(&text)
+                .map_err(|_| error("browser safety metadata is corrupt"))?;
+            if meta.schema_version != 1
+                || meta.revision.trim().is_empty()
+                || !meta.commissioned
+                || meta.history.kind != SafetyHistoryKind::UnverifiedStart
+                || meta.history.evidence != CommissioningEvidence::StartNewSafetyHistory
+            {
+                return Err(error("browser safety metadata is not commissioned"));
+            }
+            Ok(())
+        })
+            as Box<dyn FnMut(String) -> Result<(), JsValue>>);
+        let validate_mutation =
+            Closure::wrap(Box::new(move |raw: Array| -> Result<String, JsValue> {
+                let texts = raw
+                    .iter()
+                    .map(|value| {
+                        value
+                            .as_string()
+                            .ok_or_else(|| error("a pending write is corrupt"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                validate_intent_mutation(
+                    &action_for_validation,
+                    &exact_for_validation,
+                    &next_for_validation,
+                    &texts,
+                )
+                .map_err(export_error)
+            })
+                as Box<dyn FnMut(Array) -> Result<String, JsValue>>);
+        let exact = serde_json::to_string(exact)
+            .map_err(|_| BrowserStoreError::invalid("could not encode the exact pending intent"))?;
+        let next = serde_json::to_string(next)
+            .map_err(|_| BrowserStoreError::invalid("could not encode the pending intent"))?;
+        let promise = mutate_owner_intent(
+            &self.database_name,
+            &action,
+            &exact,
+            &next,
+            meta_validation.as_ref().unchecked_ref(),
+            validate_mutation.as_ref().unchecked_ref(),
+        )
+        .map_err(|_| BrowserStoreError::unavailable("could not mutate the pending journal"))?;
+        let outcome = JsFuture::from(promise)
+            .await
+            .map_err(|_| BrowserStoreError::unavailable("the journal mutation did not commit"))?;
+        match outcome.as_string().as_deref() {
+            Some("committed") => Ok(()),
+            Some("stale") => Err(BrowserStoreError::stale()),
+            Some("conflict") => Err(BrowserStoreError::busy()),
+            _ => Err(BrowserStoreError::unavailable(
+                "the journal mutation is ambiguous",
+            )),
         }
     }
 
@@ -536,6 +922,61 @@ impl BrowserOwnerStore {
             .dyn_into::<Function>()
             .map_err(|_| BrowserStoreError::unavailable("cross-tab lock is invalid"))?;
         Ok(LockLease { release })
+    }
+}
+
+/// Access to scoped preferences while a caller holds the exact journal intent and its locks.
+pub struct PendingWriteContext<'a> {
+    store: &'a BrowserOwnerStore,
+    exact: &'a PendingIntent,
+    scope: &'a ResourceSet,
+}
+
+impl PendingWriteContext<'_> {
+    pub async fn load(&self) -> Result<AppPreferences, BrowserStoreError> {
+        self.store
+            .load_scoped_for_intent(self.scope, self.exact)
+            .await
+    }
+
+    pub async fn update(
+        &self,
+        transform: SharedPreferencesTransform,
+    ) -> Result<AppPreferences, BrowserStoreError> {
+        self.store
+            .update_scoped_value_locked(self.scope, transform, Some(self.exact))
+            .await
+    }
+
+    pub fn exact_intent(&self) -> &PendingIntent {
+        self.exact
+    }
+
+    pub async fn advance(
+        &self,
+        progress: serde_json::Value,
+    ) -> Result<PendingIntent, BrowserStoreError> {
+        let mut next = self.exact.clone();
+        let details = next
+            .details
+            .as_object_mut()
+            .ok_or_else(|| BrowserStoreError::invalid("pending intent details are invalid"))?;
+        details.insert("progress".to_string(), progress);
+        validate_intent(&next)?;
+        self.store
+            .mutate_intent("advance", self.exact, &next)
+            .await?;
+        Ok(next)
+    }
+
+    pub async fn finish(&self, exact: &PendingIntent) -> Result<(), BrowserStoreError> {
+        if exact.id != self.exact.id
+            || exact.operation != self.exact.operation
+            || exact.resources != self.exact.resources
+        {
+            return Err(BrowserStoreError::stale());
+        }
+        self.store.mutate_intent("finish", exact, exact).await
     }
 }
 
@@ -584,6 +1025,93 @@ fn decode_intents(raw: Vec<String>) -> Result<Vec<PendingIntent>, BrowserStoreEr
     raw.into_iter()
         .map(|text| PendingIntent::decode(&text).map_err(BrowserStoreError::invalid))
         .collect()
+}
+
+fn validate_intent(intent: &PendingIntent) -> Result<(), BrowserStoreError> {
+    intent.validate().map_err(BrowserStoreError::invalid)?;
+    validate_intent_resource_overlaps(intent)
+}
+
+fn validate_expansion(
+    previous: &PendingIntent,
+    next: &PendingIntent,
+) -> Result<(), BrowserStoreError> {
+    validate_intent(previous)?;
+    validate_intent(next)?;
+    if previous.id != next.id
+        || previous.operation != next.operation
+        || previous.details != next.details
+    {
+        return Err(BrowserStoreError::invalid(
+            "an expanded pending intent changed identity or progress",
+        ));
+    }
+    if !previous
+        .resources
+        .iter()
+        .all(|resource| next.resources.contains(resource))
+    {
+        return Err(BrowserStoreError::invalid(
+            "an expanded pending intent lost resources",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_intent_mutation(
+    action: &str,
+    exact: &PendingIntent,
+    next: &PendingIntent,
+    raw: &[String],
+) -> Result<String, BrowserStoreError> {
+    let existing = decode_intents(raw.to_vec())?;
+    validate_intent_conflicts(&existing)?;
+    let stored = existing.iter().find(|intent| intent.id == exact.id);
+    if action == "begin" {
+        if stored.is_some() {
+            return Ok("stale".to_string());
+        }
+        if existing
+            .iter()
+            .any(|intent| resources_conflict(&next.resources, &intent.resources))
+        {
+            return Ok("conflict".to_string());
+        }
+        return Ok("committed".to_string());
+    }
+    let Some(stored) = stored else {
+        return Ok("stale".to_string());
+    };
+    if stored != exact {
+        return Ok("stale".to_string());
+    }
+    match action {
+        "advance" => {
+            if exact.id != next.id
+                || exact.operation != next.operation
+                || exact.resources != next.resources
+            {
+                return Err(BrowserStoreError::invalid(
+                    "a pending intent advance changed identity or resources",
+                ));
+            }
+        }
+        "expand" => validate_expansion(exact, next)?,
+        "finish" => return Ok("committed".to_string()),
+        _ => {
+            return Err(BrowserStoreError::invalid(
+                "a journal mutation action is invalid",
+            ))
+        }
+    }
+    let resulting = existing
+        .iter()
+        .filter(|intent| intent.id != next.id)
+        .cloned()
+        .chain(std::iter::once(next.clone()))
+        .collect::<Vec<_>>();
+    validate_intent_conflicts(&resulting)?;
+    Ok("committed".to_string())
 }
 
 fn validate_intent_conflicts(intents: &[PendingIntent]) -> Result<(), BrowserStoreError> {
@@ -915,6 +1443,88 @@ export function resetOwnerDatabase(name, meta, state) {
   }));
 }
 
+export function clearOwnerDatabase(name, markerKey) {
+  if (!globalThis.indexedDB) return Promise.reject(new Error("IndexedDB unavailable"));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onerror = () => reject(new Error("browser database cannot be cleared"));
+    request.onblocked = () => reject(new Error("browser database clear is blocked"));
+    request.onsuccess = () => {
+      try {
+        globalThis.localStorage.removeItem(markerKey);
+        resolve(true);
+      } catch (_) {
+        reject(new Error("browser owner marker cannot be cleared"));
+      }
+    };
+  });
+}
+
+export function mutateOwnerIntent(
+  name, action, exact, next, validateMeta, validateMutation
+) {
+  if (!globalThis.indexedDB) return Promise.reject(new Error("IndexedDB unavailable"));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onerror = () => reject(new Error("browser database cannot be opened"));
+    request.onblocked = () => reject(new Error("browser database open is blocked"));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      let result = "committed";
+      try {
+        const tx = db.transaction(["meta", "intents"], "readwrite");
+        const metaRead = tx.objectStore("meta").get("current");
+        const intentsRead = tx.objectStore("intents").getAll();
+        let ready = 0;
+        const read = () => {
+          ready += 1;
+          if (ready !== 2) return;
+          try {
+            if (!metaRead.result) throw new Error("browser safety metadata is missing");
+            validateMeta(JSON.stringify(metaRead.result));
+            const intents = intentsRead.result;
+            if (!Array.isArray(intents) || intents.some(intent => typeof intent !== "string")) {
+              throw new Error("browser pending journal is invalid");
+            }
+            result = validateMutation(intents);
+            if (result !== "committed") return;
+            const exactIntent = JSON.parse(exact);
+            if (action === "begin" || action === "advance" || action === "expand") {
+              tx.objectStore("intents").put(next, exactIntent.id);
+            } else if (action === "finish") {
+              tx.objectStore("intents").delete(exactIntent.id);
+            } else {
+              throw new Error("browser journal action is invalid");
+            }
+          } catch (cause) {
+            tx.abort();
+            reject(cause);
+          }
+        };
+        metaRead.onsuccess = read;
+        intentsRead.onsuccess = read;
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(new Error("browser journal mutation aborted"));
+        };
+        tx.onabort = () => {
+          db.close();
+          reject(new Error("browser journal mutation aborted"));
+        };
+      } catch (_) {
+        db.close();
+        reject(new Error("browser journal transaction failed"));
+      }
+    };
+  });
+}
+
 export function replaceOwnerState(
   name, expectedRevision, nextRevision, nextState, scope, validateMeta, validateState,
   intentConflicts
@@ -1003,6 +1613,19 @@ extern "C" {
     #[wasm_bindgen(js_name = resetOwnerDatabase, catch)]
     fn reset_owner_database(name: &str, meta: &str, state: &str) -> Result<Promise, JsValue>;
 
+    #[wasm_bindgen(js_name = clearOwnerDatabase, catch)]
+    fn clear_owner_database(name: &str, marker_key: &str) -> Result<Promise, JsValue>;
+
+    #[wasm_bindgen(js_name = mutateOwnerIntent, catch)]
+    fn mutate_owner_intent(
+        name: &str,
+        action: &str,
+        exact: &str,
+        next: &str,
+        validate_meta: &Function,
+        validate_mutation: &Function,
+    ) -> Result<Promise, JsValue>;
+
     #[wasm_bindgen(js_name = replaceOwnerState, catch)]
     fn replace_owner_state(
         name: &str,
@@ -1018,12 +1641,32 @@ extern "C" {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-tests"))]
 mod browser_tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
     use std::sync::Arc;
 
+    use crate::session::{
+        CommandErrorV1, PendingIntentLookup, RecoverRequestV1, RecoveryActionV1,
+        RecoveryAttestationV1, RecoveryHandler, RecoveryPortFailure, RecoveryRouter, SessionHandle,
+    };
+    use chrono::{DateTime, Utc};
+    use runningcoach_app::app_session::{AppSession, SessionPolicy};
+    use runningcoach_app::athlete_reads::AthleteReads;
+    use runningcoach_app::preferences_services::PreferencesServices;
+    use runningcoach_app::session_graph::SessionGraph;
+    use runningcoach_app::write_coordinator::WriteCoordinator;
     use runningcoach_data::commissioning::{ProbeResult, StoreStatus};
+    use runningcoach_data::intervals_auth::ApiCredentials;
+    use runningcoach_data::intervals_client::IntervalsClient;
     use runningcoach_data::maybe_send::BoxFuture;
     use runningcoach_data::pending_intent::{PendingIntent, CURRENT_INTENT_SCHEMA};
+    use runningcoach_data::preferences_access::{
+        PreferencesAccess, PreferencesAccessException, SharedPreferencesTransform,
+    };
     use runningcoach_data::reservation::Resource;
+    use runningcoach_data::transport_platform::{
+        Platform, Transport, TransportFailure, TransportRequest, TransportResponse,
+    };
     use serde_json::json;
     use wasm_bindgen_test::*;
 
@@ -1051,6 +1694,20 @@ mod browser_tests {
         let promise = delete_owner_database(&store.database_name).expect("delete request");
         let _ = JsFuture::from(promise).await;
         let _ = clear_owner_marker(&store.marker_key);
+    }
+
+    fn intent(
+        _owner: &str,
+        id: &str,
+        resources: impl IntoIterator<Item = Resource>,
+    ) -> PendingIntent {
+        PendingIntent {
+            schema_version: CURRENT_INTENT_SCHEMA,
+            id: id.to_string(),
+            operation: "test-write".to_string(),
+            details: json!({"schemaVersion": 1, "progress": "reviewed"}),
+            resources: ResourceSet::new(resources),
+        }
     }
 
     #[wasm_bindgen_test]
@@ -1310,6 +1967,399 @@ mod browser_tests {
             StoreStatus::LostOrUnreadable,
             store.store_status().await.unwrap()
         );
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn journal_mutations_are_durable_exact_and_non_overlapping() {
+        let owner = owner("journal");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let exact = intent(&owner, "journal-1", [Resource::DisplayPrefs]);
+        assert_eq!(exact, store.begin(&exact).await.expect("begin"));
+        assert!(store.begin(&exact).await.is_err());
+        let advanced = store
+            .advance(&exact, json!({"stage": 1}))
+            .await
+            .expect("advance");
+        assert_ne!(exact, advanced);
+        assert!(store.finish(&exact).await.is_err());
+        let expanded = PendingIntent {
+            resources: ResourceSet::new([
+                Resource::DisplayPrefs,
+                Resource::PlanPrefs {
+                    plan: "synthetic-plan".to_string(),
+                },
+            ]),
+            ..advanced.clone()
+        };
+        assert_eq!(
+            expanded,
+            store.expand(&advanced, &expanded).await.expect("expand")
+        );
+        assert!(store
+            .begin(&intent(
+                &owner,
+                "journal-conflict",
+                [Resource::DisplayPrefs]
+            ))
+            .await
+            .is_err());
+        store.finish(&expanded).await.expect("finish");
+        assert!(store
+            .pending(&ResourceSet::new([Resource::Exclusive]))
+            .await
+            .expect("pending")
+            .is_empty());
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn with_pending_patches_only_the_exact_scoped_intent_under_one_guard() {
+        let owner = owner("guarded-patch");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let exact = intent(&owner, "guarded-1", [Resource::DisplayPrefs]);
+        store.begin(&exact).await.expect("begin");
+        let scope = ResourceSet::new([Resource::DisplayPrefs]);
+        store
+            .with_pending(&scope, &exact, |pending| {
+                Box::pin(async move {
+                    pending
+                        .update(Arc::new(|preferences| AppPreferences {
+                            display: runningcoach_data::preference_records::DisplayPrefs {
+                                theme: "DARK".to_string(),
+                                ..preferences.display
+                            },
+                            ..preferences
+                        }))
+                        .await
+                })
+            })
+            .await
+            .expect("guarded patch");
+        assert_eq!(
+            "DARK",
+            store
+                .with_pending(&scope, &exact, |pending| {
+                    Box::pin(async move { pending.load().await })
+                })
+                .await
+                .expect("guarded load")
+                .display
+                .theme
+        );
+        assert!(store
+            .update_scoped(
+                &scope,
+                Arc::new(|preferences| AppPreferences {
+                    display: runningcoach_data::preference_records::DisplayPrefs {
+                        theme: "LIGHT".to_string(),
+                        ..preferences.display
+                    },
+                    ..preferences
+                }),
+            )
+            .await
+            .is_err());
+        store.finish(&exact).await.expect("finish");
+        cleanup(&owner).await;
+    }
+
+    struct NoNetwork;
+
+    impl Transport for NoNetwork {
+        fn send<'a>(
+            &'a self,
+            _request: &'a TransportRequest<'a>,
+        ) -> BoxFuture<'a, Result<TransportResponse, TransportFailure>> {
+            Box::pin(std::future::ready(Err(TransportFailure {
+                kind: "Synthetic".to_string(),
+                message: "no network in recovery test".to_string(),
+            })))
+        }
+    }
+
+    struct TestPlatform;
+
+    impl Platform for TestPlatform {
+        fn outgoing_user_agent(&self) -> Option<String> {
+            None
+        }
+
+        fn replay_uncertain_writes(&self) -> bool {
+            false
+        }
+    }
+
+    struct TestPreferences;
+
+    impl PreferencesAccess for TestPreferences {
+        fn load_scoped<'a>(
+            &'a self,
+            _resources: &'a ResourceSet,
+        ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+            Box::pin(std::future::ready(Ok(AppPreferences::default())))
+        }
+
+        fn update_scoped<'a>(
+            &'a self,
+            _resources: &'a ResourceSet,
+            transform: SharedPreferencesTransform,
+        ) -> BoxFuture<'a, Result<AppPreferences, PreferencesAccessException>> {
+            Box::pin(std::future::ready(Ok(transform(AppPreferences::default()))))
+        }
+    }
+
+    #[allow(clippy::arc_with_non_send_sync)]
+    fn recovery_graph(owner: &str) -> Rc<SessionGraph> {
+        let client = Arc::new(IntervalsClient::new(
+            Box::new(NoNetwork),
+            ApiCredentials::new("synthetic".to_string(), false),
+            "https://test.invalid".to_string(),
+            Box::new(|_| Box::pin(std::future::ready(()))),
+            Box::new(|_| {}),
+            Box::new(TestPlatform),
+        ));
+        let now = || {
+            DateTime::parse_from_rfc3339("2027-03-04T05:30:00Z")
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        let reads = AthleteReads::new(client, owner, vec![owner.to_string()], now, |at| {
+            at.date_naive()
+        });
+        let session = AppSession::new(
+            reads,
+            Arc::new(WriteCoordinator::new()),
+            PreferencesServices::new(Arc::new(TestPreferences)),
+            now,
+            |instant| instant.date_naive(),
+            SessionPolicy::default(),
+            None,
+        );
+        Rc::new(SessionGraph::new(Arc::new(session)))
+    }
+
+    struct TestRecoveryHandler {
+        store: Rc<BrowserOwnerStore>,
+        settle_check: bool,
+        calls: Rc<Cell<usize>>,
+    }
+
+    impl RecoveryHandler for TestRecoveryHandler {
+        fn recover<'a>(
+            &'a self,
+            intent: &'a PendingIntent,
+            action: RecoveryActionV1,
+            _attestation: Option<RecoveryAttestationV1>,
+        ) -> BoxFuture<'a, Result<(), RecoveryPortFailure>> {
+            self.calls.set(self.calls.get() + 1);
+            Box::pin(async move {
+                if (self.settle_check && action == RecoveryActionV1::Check)
+                    || action == RecoveryActionV1::Release
+                {
+                    self.store
+                        .finish(intent)
+                        .await
+                        .map_err(|_| RecoveryPortFailure::failed())?;
+                }
+                Ok(())
+            })
+        }
+    }
+
+    fn recovery_handle(
+        owner: &str,
+        store: Rc<BrowserOwnerStore>,
+        handler: Option<Rc<TestRecoveryHandler>>,
+    ) -> SessionHandle {
+        let router = Rc::new(RecoveryRouter::new(Some(
+            Rc::clone(&store) as Rc<dyn PendingIntentLookup>
+        )));
+        if let Some(handler) = handler {
+            router
+                .register_handler(
+                    "test-write",
+                    handler as Rc<dyn crate::session::RecoveryHandler>,
+                )
+                .expect("register");
+        }
+        SessionHandle::from_graph_with_recovery(recovery_graph(owner), router)
+    }
+
+    async fn route_recovery(
+        handle: &SessionHandle,
+        pending_id: &str,
+        action: RecoveryActionV1,
+        confirmed: bool,
+    ) -> Result<JsValue, JsValue> {
+        let request = RecoverRequestV1 {
+            pending_id: pending_id.to_string(),
+            action,
+            attestation: confirmed.then_some(RecoveryAttestationV1 { confirmed: true }),
+        };
+        handle
+            .recover(serde_wasm_bindgen::to_value(&request).expect("encode"))
+            .await
+    }
+
+    #[wasm_bindgen_test]
+    async fn recovery_derives_operation_and_requires_attestation_without_replay() {
+        let owner = owner("recovery");
+        cleanup(&owner).await;
+        let store = Rc::new(BrowserOwnerStore::new(owner.clone()).expect("store"));
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let exact = intent(&owner, "recover-1", [Resource::DisplayPrefs]);
+        store.begin(&exact).await.expect("begin");
+
+        let calls = Rc::new(Cell::new(0));
+        let unsupported_handle = recovery_handle(&owner, Rc::clone(&store), None);
+        let unsupported: CommandErrorV1 = serde_wasm_bindgen::from_value(
+            route_recovery(
+                &unsupported_handle,
+                "recover-1",
+                RecoveryActionV1::Check,
+                false,
+            )
+            .await
+            .expect_err("unsupported"),
+        )
+        .expect("error");
+        assert_eq!("UNSUPPORTED", unsupported.code);
+        let handler = Rc::new(TestRecoveryHandler {
+            store: Rc::clone(&store),
+            settle_check: false,
+            calls: Rc::clone(&calls),
+        });
+        let handle = recovery_handle(&owner, Rc::clone(&store), Some(handler));
+        let not_found: CommandErrorV1 = serde_wasm_bindgen::from_value(
+            route_recovery(&handle, "foreign-id", RecoveryActionV1::Check, false)
+                .await
+                .expect_err("missing"),
+        )
+        .expect("error");
+        assert_eq!("NOT_FOUND", not_found.code);
+        let missing_attestation: CommandErrorV1 = serde_wasm_bindgen::from_value(
+            route_recovery(&handle, "recover-1", RecoveryActionV1::Release, false)
+                .await
+                .expect_err("release attestation"),
+        )
+        .expect("error");
+        assert_eq!("ATTESTATION_REQUIRED", missing_attestation.code);
+        let send_again: CommandErrorV1 = serde_wasm_bindgen::from_value(
+            route_recovery(&handle, "recover-1", RecoveryActionV1::SendAgain, false)
+                .await
+                .expect_err("send-again attestation"),
+        )
+        .expect("error");
+        assert_eq!("ATTESTATION_REQUIRED", send_again.code);
+        route_recovery(&handle, "recover-1", RecoveryActionV1::Check, false)
+            .await
+            .expect("check");
+        assert_eq!(1, calls.get());
+        assert_eq!(1, store.pending(&exact.resources).await.unwrap().len());
+        route_recovery(&handle, "recover-1", RecoveryActionV1::Release, true)
+            .await
+            .expect("release");
+        assert_eq!(2, calls.get());
+        assert!(store.pending(&exact.resources).await.unwrap().is_empty());
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn pending_lookup_reports_uninitialized_as_an_absent_identity() {
+        let owner = owner("lookup-empty");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        assert_eq!(
+            None,
+            PendingIntentLookup::find(&store, "missing")
+                .await
+                .expect("lookup")
+        );
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn recovery_settles_only_the_exact_current_intent() {
+        let owner = owner("settle");
+        cleanup(&owner).await;
+        let store = Rc::new(BrowserOwnerStore::new(owner.clone()).expect("store"));
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let exact = intent(&owner, "settle-1", [Resource::DisplayPrefs]);
+        store.begin(&exact).await.expect("begin");
+        let calls = Rc::new(Cell::new(0));
+        let handler = Rc::new(TestRecoveryHandler {
+            store: Rc::clone(&store),
+            settle_check: true,
+            calls: Rc::clone(&calls),
+        });
+        let handle = recovery_handle(&owner, Rc::clone(&store), Some(handler));
+        route_recovery(&handle, "settle-1", RecoveryActionV1::Check, false)
+            .await
+            .expect("settle");
+        assert_eq!(1, calls.get());
+        assert!(store.pending(&exact.resources).await.unwrap().is_empty());
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn clear_is_refused_with_pending_and_eviction_fails_closed() {
+        let owner = owner("clear");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        let exact = intent(&owner, "clear-1", [Resource::DisplayPrefs]);
+        store.begin(&exact).await.expect("begin");
+        let other_tab = BrowserOwnerStore::new(owner.clone()).expect("other tab");
+        assert!(other_tab.clear_safety_history().await.is_err());
+        assert_eq!(1, store.pending(&exact.resources).await.unwrap().len());
+        JsFuture::from(delete_owner_database(&store.database_name).expect("delete"))
+            .await
+            .expect("evict");
+        assert_eq!(
+            StoreStatus::LostOrUnreadable,
+            store.store_status().await.unwrap()
+        );
+        assert!(store.pending(&exact.resources).await.is_err());
+        assert!(store.begin(&exact).await.is_err());
+        assert!(store.clear_safety_history().await.is_err());
+        cleanup(&owner).await;
+    }
+
+    #[wasm_bindgen_test]
+    async fn destructive_clear_removes_a_ready_store_with_no_pending_intent() {
+        let owner = owner("clear-empty");
+        cleanup(&owner).await;
+        let store = BrowserOwnerStore::new(owner.clone()).expect("store");
+        store
+            .commission(CommissioningEvidence::StartNewSafetyHistory)
+            .await
+            .expect("commission");
+        store.clear_safety_history().await.expect("clear");
+        assert_eq!(
+            StoreStatus::Uninitialized,
+            store.store_status().await.unwrap()
+        );
+        assert!(!read_owner_marker(&store.marker_key).unwrap());
         cleanup(&owner).await;
     }
 

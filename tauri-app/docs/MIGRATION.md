@@ -450,6 +450,26 @@ lock exclusion/release, marker-before-database ordering, IndexedDB CAS, persiste
 newer metadata, missing probes, probe artifacts, scoped intent filtering and independent scoped
 updates. Node Wasm tests remain available without the browser feature.
 
+### Browser journal and recovery dispatch (slice 00 F6b, 2026-12-23)
+
+F6b completes the F6a owner store's journal mutation and recovery seams:
+
+- `BrowserOwnerStore` adds `begin`, `advance`, `expand`, `finish` and the lock-held
+  `with_pending` wrapper. Rust validates exact typed intents, operation-owned details and
+  K4 `ResourceSet` overlap inside the one IndexedDB transaction; no JavaScript intent parser or
+  second conflict implementation exists.
+- `BrowserOwnerStore` implements F4's `PendingIntentLookup::find(pending_id)`, so F4's existing
+  `RecoveryRouter` remains the one recovery dispatch. Operation slices register F4's
+  `RecoveryHandler`; F6b does not add another route or registry.
+- `runningcoach-test-upstream` exports the one `WriteMatrix` / `MatrixWritePath` driver and
+  `BlindPostReplayCheck`. It injects F5b faults by write index and keeps attempted requests,
+  landed writes and read-only recovery counts separate. A synthetic create operation ports the
+  infrastructure path; 03/05/06 contribute their operation-specific rows.
+- Browser-only tests cover exact CAS and expansion, guarded scoped preference writes, F4-router
+  attestation and unsupported/foreign identities, exact handler settlement, pending clear
+  refusal, eviction fail-closed and an empty destructive clear. Desktop intentionally remains
+  journal-free.
+
 ### Test totals
 
 | Crate | Tests |
@@ -458,10 +478,10 @@ updates. Node Wasm tests remain available without the browser feature.
 | `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
 | `crates/app` | 109 unit + 8 integration (`write_path_parity`, `calendar_read_parity`, `dashboard_read_inputs`) |
 | `apps/desktop` | 8 |
-| `crates/wasm-core` | 1 native; 19 Node Wasm; 27 with `browser-tests` in a real browser |
-| `crates/test-upstream` | 35 native-only |
+| `crates/wasm-core` | 1 native; 19 Node Wasm; 34 with `browser-tests` in a real browser |
+| `crates/test-upstream` | 39 native-only |
 | `packages/ui` / `web-tests` | 37 unit; Playwright 100 passed, 10 skipped |
-| **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
+| **workspace** | **Recounted at merge; 1 ignored cross-process helper, exercised by its parent test** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per
 Kotlin class) and added the write-path differential parity test (2):
