@@ -1,7 +1,7 @@
 import type {
   AppEvent, AppState, CalendarReadState, RecoverRequest, ServiceErrorCode, ServiceFailure, Services, SettingsSnapshot,
   Unavailable, GeneratorState, PlanDraftEdit, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResult,
-  TimeOffSnapshot,
+  TimeOffSnapshot, CalendarEditCapability,
 } from "./types";
 import { timeOffFromSnapshot } from "./timeOff";
 import type { Day } from "../dates";
@@ -50,6 +50,8 @@ export interface CalendarBridge {
   showMonth(request: { month: string }): Promise<void>;
   selectFolder(request: { folderId: string | null }): Promise<void>;
   selectEntry(request: { key: string | null }): Promise<void>;
+  prepareEdit(request: { entryKey: string; revision: number }): Promise<CalendarEditCapability>;
+  chooseMethod(request: { reference: string; revision: number; method: string }): Promise<CalendarEditCapability>;
 }
 
 export interface AvailabilityBridge {
@@ -468,6 +470,16 @@ export class AdapterServices implements Services {
     } catch (error) {
       throw scrubError(error, "selectEntry");
     }
+  };
+  prepareCalendarEdit = async (entryKey: string, revision: number): Promise<CalendarEditCapability> => {
+    if (!this.calendarBridge) return this.unavailablePromise("prepareCalendarEdit");
+    try { return await this.calendarBridge.prepareEdit({ entryKey, revision }); }
+    catch (error) { throw scrubError(error, "prepareCalendarEdit"); }
+  };
+  chooseCalendarMethod = async (reference: string, revision: number, method: string): Promise<CalendarEditCapability> => {
+    if (!this.calendarBridge) return this.unavailablePromise("chooseCalendarMethod");
+    try { return await this.calendarBridge.chooseMethod({ reference, revision, method }); }
+    catch (error) { throw scrubError(error, "chooseCalendarMethod"); }
   };
   checkMove = (..._args: Parameters<Services["checkMove"]>): ReturnType<Services["checkMove"]> => this.unavailablePromise("checkMove");
   moveWorkout = (..._args: Parameters<Services["moveWorkout"]>): ReturnType<Services["moveWorkout"]> => this.unavailablePromise("moveWorkout");

@@ -71,6 +71,12 @@ corpus: the native production constructor reads an owner/selected-athlete/folder
 a month-only event read. Foreign, malformed, unreadable and absent records remain unowned; those
 paths are contract tests rather than regenerated Kotlin golden rows.
 
+Slice 05 batch B adds no Kotlin differential corpus. Its six Calendar edit-gate oracle cases are
+adapted as F6/read-status contracts: current-app live records, explicit external method choice,
+missing/foreign/malformed/unreadable context, no-plan loose eligibility, strict athlete zone and
+native/browser busy/storage refusal. Every preparation and method-choice test asserts no upstream
+mutation route is exposed.
+
 ## Comparison contract
 
 The Rust integration tests reconstruct the original request and run the Rust validator/generator.

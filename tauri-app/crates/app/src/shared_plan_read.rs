@@ -20,7 +20,9 @@ use runningcoach_domain::plan_request_validator;
 use runningcoach_domain::plan_revision;
 
 use crate::app_session::AppSession;
-use crate::calendar_session::{CalendarPlanContext, CalendarPlanReadScope, CalendarPlanReads};
+use crate::calendar_session::{
+    CalendarPlanContext, CalendarPlanReadScope, CalendarPlanReadStatus, CalendarPlanReads,
+};
 use crate::names::{
     anchor_source_from_name, distance_unit_from_name, method_id_from_name, plan_type_from_name,
     weekday_from_name,
@@ -519,6 +521,11 @@ pub struct SharedCalendarPlanReads;
 impl CalendarPlanReads for SharedCalendarPlanReads {
     fn read(&self, scope: CalendarPlanReadScope) -> CalendarPlanContext {
         let mut reads: HashMap<i64, SharedPlanFound> = HashMap::new();
+        let mut read_status = if scope.selected_folder_id.is_some() {
+            CalendarPlanReadStatus::MissingContext
+        } else {
+            CalendarPlanReadStatus::NoPlan
+        };
         for folder in &scope.folders {
             for athlete_id in &scope.connected_athlete_ids {
                 let local_record = scope
@@ -534,6 +541,16 @@ impl CalendarPlanReads for SharedCalendarPlanReads {
                     applied_folder_id: scope.applied_folder_id,
                     local_record,
                 });
+                if scope.selected_folder_id == Some(folder.id) && athlete_id == &scope.athlete_id {
+                    read_status = match &result {
+                        SharedPlanRead::Found(_) => CalendarPlanReadStatus::Known,
+                        SharedPlanRead::ProvenAbsent => CalendarPlanReadStatus::NeedsMethod,
+                        SharedPlanRead::Unreadable(_) => CalendarPlanReadStatus::Unreadable,
+                        SharedPlanRead::Foreign | SharedPlanRead::Malformed(_) => {
+                            CalendarPlanReadStatus::MissingContext
+                        }
+                    };
+                }
                 if let SharedPlanRead::Found(found) = result {
                     reads.insert(folder.id, found);
                     break;
@@ -589,6 +606,7 @@ impl CalendarPlanReads for SharedCalendarPlanReads {
                 .collect(),
             prior_plan_cutoff: applied.and_then(|found| found.record.requested_start_date),
             settings_known: selected.is_some(),
+            read_status,
         }
     }
 }

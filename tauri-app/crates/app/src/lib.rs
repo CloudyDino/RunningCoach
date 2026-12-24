@@ -34,6 +34,7 @@ pub mod athlete_selection;
 pub mod availability_probe;
 pub mod availability_service;
 pub mod calendar_agenda;
+pub mod calendar_edit_gate;
 pub mod calendar_holder;
 pub mod calendar_month;
 pub mod calendar_session;

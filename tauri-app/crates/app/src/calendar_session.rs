@@ -231,6 +231,7 @@ pub struct CalendarPlanContext {
     pub prior_plan_names: HashMap<i64, String>,
     pub prior_plan_cutoff: Option<NaiveDate>,
     pub settings_known: bool,
+    pub read_status: CalendarPlanReadStatus,
 }
 
 impl Default for CalendarPlanContext {
@@ -245,8 +246,19 @@ impl Default for CalendarPlanContext {
             prior_plan_names: HashMap::new(),
             prior_plan_cutoff: None,
             settings_known: false,
+            read_status: CalendarPlanReadStatus::NoPlan,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CalendarPlanReadStatus {
+    Known,
+    NeedsMethod,
+    MissingContext,
+    Unreadable,
+    #[default]
+    NoPlan,
 }
 
 pub trait CalendarPlanReads: MaybeSend + MaybeSync {

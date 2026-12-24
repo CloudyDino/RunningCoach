@@ -38,6 +38,12 @@ const calendarBridge: CalendarBridge = {
   selectEntry(request) {
     return invoke("calendar_select_entry", request).then(() => undefined);
   },
+  prepareEdit(request) {
+    return invoke("calendar_prepare_edit", request);
+  },
+  chooseMethod(request) {
+    return invoke("calendar_choose_method", request);
+  },
 };
 
 const settingsBridge = {

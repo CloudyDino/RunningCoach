@@ -175,6 +175,18 @@ class FixtureCalendar implements CalendarBridge {
     this.bump();
   }
 
+  async prepareEdit(request: { entryKey: string; revision: number }) {
+    return {
+      kind: "storageUnavailable" as const,
+      code: "MUTATIONS_UNAVAILABLE",
+      message: "Calendar changes are not available yet.",
+    };
+  }
+
+  async chooseMethod(request: { reference: string; revision: number; method: string }) {
+    return this.prepareEdit({ entryKey: request.reference, revision: request.revision });
+  }
+
   snapshot(): CalendarReadState | undefined {
     if (!this.state) return undefined;
     const month = this.selectedMonth ?? this.state.calendar.month;

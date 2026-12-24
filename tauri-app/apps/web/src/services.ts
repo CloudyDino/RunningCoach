@@ -1,7 +1,7 @@
 import {
   AdapterError, AdapterServices, type CalendarBridge, type RecoverRequest, type SessionBridge,
-  type SessionSnapshotV1, type SettingsSnapshot, type SpanEditorTarget, type SpanSaveOperation, type Unsubscribe,
-  type CeilingEdit, type DisplayPreferencePatch,
+  type SessionSnapshotV1, type SettingsSnapshot, type SpanEditorTarget, type SpanSaveOperation,
+  type Unsubscribe, type CeilingEdit, type DisplayPreferencePatch, type CalendarEditCapability,
 } from "@runningcoach/ui";
 import { BrowserCredentialStore } from "./browserCredentialStore";
 import { BrowserDisplay } from "./browserDisplay";
@@ -29,6 +29,8 @@ export interface WasmSession {
   calendarShowMonth(request: { month: string }): void | Promise<void>;
   calendarSelectFolder(request: { folderId: string | null }): void | Promise<void>;
   calendarSelectEntry(request: { key: string | null }): void | Promise<void>;
+  calendarPrepareEdit(request: { entryKey: string; revision: number }): CalendarEditCapability | Promise<CalendarEditCapability>;
+  calendarChooseMethod(request: { reference: string; revision: number; method: string }): CalendarEditCapability | Promise<CalendarEditCapability>;
   availabilityOpenSpanEditor(target: SpanEditorTarget): unknown | Promise<unknown>;
   availabilitySaveSpan(operation: SpanSaveOperation): unknown | Promise<unknown>;
   availabilityDeleteSpan(request: { checkedRowRef: string }): unknown | Promise<unknown>;
@@ -164,6 +166,14 @@ function createComposition(initializer: WasmInitializer, initialRedirect: OAuthR
     async selectEntry(request) {
       const module = await loadSession();
       await module.calendarSelectEntry(request);
+    },
+    async prepareEdit(request) {
+      const module = await loadSession();
+      return module.calendarPrepareEdit(request);
+    },
+    async chooseMethod(request) {
+      const module = await loadSession();
+      return module.calendarChooseMethod(request);
     },
   };
 

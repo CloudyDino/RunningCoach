@@ -210,6 +210,8 @@ describe("Services adapter", () => {
       showMonth: vi.fn(async () => {}),
       selectFolder: vi.fn(async () => {}),
       selectEntry: vi.fn(async () => {}),
+      prepareEdit: vi.fn(async () => ({ kind: "ready" as const, reference: "edit-ref", method: "DANIELS" })),
+      chooseMethod: vi.fn(async () => ({ kind: "ready" as const, reference: "edit-ref", method: "DANIELS" })),
     };
     const services = new AdapterServices(bridge, [current], { calendar });
     const events: EventType[] = [];
@@ -220,6 +222,8 @@ describe("Services adapter", () => {
     await services.selectFolder("");
     await services.selectEntry("event:42");
     await services.selectEntry(null);
+    await expect(services.prepareCalendarEdit("event:42", 9)).resolves.toMatchObject({ kind: "ready" });
+    await expect(services.chooseCalendarMethod("edit-ref", 10, "DANIELS")).resolves.toMatchObject({ kind: "ready" });
     expect(current).toHaveBeenCalledTimes(1);
     expect(calendar.refresh).toHaveBeenCalledTimes(1);
     expect(calendar.showMonth).toHaveBeenCalledWith({ month: "2027-03-01" });
@@ -227,6 +231,12 @@ describe("Services adapter", () => {
     expect(calendar.selectFolder).toHaveBeenLastCalledWith({ folderId: null });
     expect(calendar.selectEntry).toHaveBeenNthCalledWith(1, { key: "event:42" });
     expect(calendar.selectEntry).toHaveBeenNthCalledWith(2, { key: null });
+    expect(calendar.prepareEdit).toHaveBeenCalledWith({ entryKey: "event:42", revision: 9 });
+    expect(calendar.chooseMethod).toHaveBeenCalledWith({
+      reference: "edit-ref",
+      revision: 10,
+      method: "DANIELS",
+    });
     expect(events).toContainEqual({
       type: "calendar",
       calendar: expect.objectContaining({ revision: 7 }),

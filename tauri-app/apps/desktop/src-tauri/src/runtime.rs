@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use chrono::Utc;
 use runningcoach_app::app_events::Unsubscribe;
+use runningcoach_app::calendar_edit_gate::{
+    CalendarChooseMethodRequestV1, CalendarEditCapabilityV1, CalendarPrepareEditRequestV1,
+};
 use runningcoach_app::calendar_holder::{
     CalendarCommandErrorV1, CalendarHolder, CalendarSelectEntryRequestV1,
     CalendarSelectFolderRequestV1, CalendarShowMonthRequestV1,
@@ -1001,6 +1004,20 @@ impl ApplicationRuntime {
             .as_ref()
             .map(|graph| Arc::clone(&graph.session))
             .ok_or_else(CommandErrorV1::unavailable)
+    }
+
+    pub async fn calendar_prepare_edit(
+        &self,
+        request: CalendarPrepareEditRequestV1,
+    ) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+        self.calendar()?.prepare_edit(request).await
+    }
+
+    pub fn calendar_choose_method(
+        &self,
+        request: CalendarChooseMethodRequestV1,
+    ) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+        self.calendar()?.choose_method(request)
     }
 
     fn calendar(&self) -> Result<Arc<CalendarHolder>, CalendarCommandErrorV1> {

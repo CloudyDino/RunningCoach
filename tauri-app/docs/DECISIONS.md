@@ -2668,3 +2668,25 @@ batches. Decisions:
   F1/F5b integration seeds a scoped plan record through the production constructor and verifies
   the method label. The TypeScript fixture is presentation evidence only.
 
+## 2026-12-24 — Slice 05 B: Calendar edit eligibility and commissioning
+
+- **Capability is a read-only preparation result, not write authority.** The server issues an
+  entry/revision-bound reference only for `ready` or `needsMethod`; C–E must re-read and acquire
+  the actual write gate before sending. Loading, missing context and storage refusal are typed
+  states rather than thrown success-shaped fallbacks.
+- **Method choice is ephemeral and constrained.** A verified owner folder with absent current-app
+  details may ask for `DANIELS` or `SINGLES`. The choice is retained only in the committed
+  Calendar snapshot and expires on every source/selection/month/folder change; no plan record or
+  safety history is written by the choice.
+- **Native and browser readiness intentionally differ at the persistence boundary.** Native
+  checks the per-athlete in-flight gate and strict zone/live record. Browser additionally checks
+  F6 status and any pending intent under the exclusive reservation scope. `Uninitialized` and
+  `LostOrUnreadable` refuse; B does not commission automatically.
+- **The availability probe is registered as an enabled operation in browser production.**
+  Commissioning now requires the probe and refuses on fresh app span/report markers; old Kotlin
+  markers remain negative. Probe registration does not compose `AvailabilityBridge` or enable
+  any span mutation route.
+- **C–E keep explicit unavailable boundaries.** Move, swap, loose edits, delete, span save/delete/
+  resolve and gesture/UI wiring are outside B. The new preparation routes publish eligibility
+  only and cannot carry a mutation payload.
+

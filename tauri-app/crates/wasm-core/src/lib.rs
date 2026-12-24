@@ -198,7 +198,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test(async)]
-    async fn availability_exports_stay_unavailable_until_batch_b() {
+    async fn availability_exports_stay_unavailable_after_capability_wiring() {
         use chrono::NaiveDate;
         use runningcoach_app::availability_service::{SpanEditorTarget, SpanFields};
         use runningcoach_data::dtos::AvailabilityCategory;

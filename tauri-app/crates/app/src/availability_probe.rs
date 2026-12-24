@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chrono::Duration;
+use runningcoach_data::commissioning::CommissioningRegistry;
 use runningcoach_data::commissioning::{CommissioningError, CommissioningProbe, ProbeResult};
 use runningcoach_data::dtos::EventDto;
 use runningcoach_data::intervals_api_exception::IntervalsApiException;
@@ -13,6 +14,7 @@ use runningcoach_domain::calendar_span::{AppSpanMarker, InjuryReportMarker, MAX_
 use crate::app_session::AppSession;
 
 const FORWARD_WINDOW_DAYS: i64 = 730;
+pub const AVAILABILITY_COMMISSIONING_OPERATION: &str = "availability";
 
 pub trait AvailabilityProbeReads: MaybeSend + MaybeSync {
     fn owner_id(&self) -> &str;
@@ -55,8 +57,7 @@ impl AvailabilityProbeReads for AppSession {
     }
 }
 
-/// The probe is implemented in batch A but deliberately not registered until batch B enables
-/// the availability operation.
+/// Batch B registers this read-only probe before any Calendar edit capability can use F6.
 pub struct AvailabilityCommissioningProbe {
     reads: Arc<dyn AvailabilityProbeReads>,
 }
@@ -78,6 +79,7 @@ impl CommissioningProbe for AvailabilityCommissioningProbe {
                     "availability probe owner does not match the connected account",
                 ));
             }
+
             let last = self
                 .reads
                 .today()
@@ -105,6 +107,15 @@ impl CommissioningProbe for AvailabilityCommissioningProbe {
             Ok(ProbeResult::NoArtifact)
         })
     }
+}
+
+pub fn register_availability(
+    registry: &mut CommissioningRegistry,
+    enabled: bool,
+    probe: Box<dyn CommissioningProbe>,
+) -> Result<(), CommissioningError> {
+    registry.register_operation(AVAILABILITY_COMMISSIONING_OPERATION, enabled)?;
+    registry.register_probe(AVAILABILITY_COMMISSIONING_OPERATION, probe)
 }
 
 fn span_categories() -> BTreeSet<String> {
@@ -218,6 +229,28 @@ mod tests {
                 ProbeResult::ArtifactFound,
                 probe.probe("owner").await.unwrap()
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn registered_availability_probe_is_required_and_read_only() {
+        for _ in 0..100 {
+            let mut missing = CommissioningRegistry::new();
+            missing
+                .register_operation(AVAILABILITY_COMMISSIONING_OPERATION, true)
+                .unwrap();
+            assert!(missing.require_enabled_probes().is_err());
+            let mut registry = CommissioningRegistry::new();
+            register_availability(
+                &mut registry,
+                true,
+                Box::new(AvailabilityCommissioningProbe::new(Arc::new(FakeReads {
+                    events: Mutex::new(Vec::new()),
+                }))),
+            )
+            .expect("register operation and probe");
+            registry.require_enabled_probes().expect("probe registered");
+            assert!(!registry.probe_all("owner").await.expect("probe read"));
         }
     }
 }

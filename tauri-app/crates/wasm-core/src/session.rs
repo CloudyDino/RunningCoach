@@ -9,6 +9,9 @@ use runningcoach_app::app_events::Unsubscribe;
 use runningcoach_app::availability_service::{
     CheckedSpanRowRef, SpanEditorTarget, SpanSaveOperation,
 };
+use runningcoach_app::calendar_edit_gate::{
+    CalendarChooseMethodRequestV1, CalendarEditCapabilityV1, CalendarPrepareEditRequestV1,
+};
 use runningcoach_app::calendar_holder::{
     CalendarCommandErrorV1, CalendarHolder, CalendarSelectEntryRequestV1,
     CalendarSelectFolderRequestV1, CalendarShowMonthRequestV1,
@@ -879,8 +882,49 @@ pub async fn calendar_select_entry(request: JsValue) -> Result<JsValue, JsValue>
         .and_then(encode_calendar_revision)
 }
 
+#[wasm_bindgen(js_name = calendarPrepareEdit)]
+pub async fn calendar_prepare_edit(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: CalendarPrepareEditRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_calendar_error(CalendarCommandErrorV1 {
+                code: "INVALID_INPUT".to_string(),
+                message: "The Calendar edit request is invalid.".to_string(),
+            })
+        })?;
+    let calendar = SESSION_CORE
+        .with(|core| core.calendar())
+        .map_err(export_error)?;
+    calendar
+        .prepare_edit(request)
+        .await
+        .map_err(export_calendar_error)
+        .and_then(encode_calendar_capability)
+}
+
+#[wasm_bindgen(js_name = calendarChooseMethod)]
+pub async fn calendar_choose_method(request: JsValue) -> Result<JsValue, JsValue> {
+    let request: CalendarChooseMethodRequestV1 =
+        serde_wasm_bindgen::from_value(request).map_err(|_| {
+            export_calendar_error(CalendarCommandErrorV1 {
+                code: "INVALID_INPUT".to_string(),
+                message: "The Calendar method request is invalid.".to_string(),
+            })
+        })?;
+    let calendar = SESSION_CORE
+        .with(|core| core.calendar())
+        .map_err(export_error)?;
+    calendar
+        .choose_method(request)
+        .map_err(export_calendar_error)
+        .and_then(encode_calendar_capability)
+}
+
 fn encode_calendar_revision(revision: CalendarStateRevisionV1) -> Result<JsValue, JsValue> {
     serde_wasm_bindgen::to_value(&revision).map_err(|_| export_error(CommandErrorV1::failed()))
+}
+
+fn encode_calendar_capability(capability: CalendarEditCapabilityV1) -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&capability).map_err(|_| export_error(CommandErrorV1::failed()))
 }
 
 fn export_calendar_error(error: CalendarCommandErrorV1) -> JsValue {
@@ -1122,6 +1166,18 @@ mod tests {
     async fn calendar_exports_fail_closed_before_session_composition() {
         let error: CommandErrorV1 = serde_wasm_bindgen::from_value(
             calendar_refresh().await.expect_err("disconnected Calendar"),
+        )
+        .unwrap();
+        assert_eq!("UNAVAILABLE", error.code);
+        let prepare = serde_wasm_bindgen::to_value(&CalendarPrepareEditRequestV1 {
+            entry_key: "event:42".to_string(),
+            revision: 7,
+        })
+        .unwrap();
+        let error: CommandErrorV1 = serde_wasm_bindgen::from_value(
+            calendar_prepare_edit(prepare)
+                .await
+                .expect_err("disconnected edit preparation"),
         )
         .unwrap();
         assert_eq!("UNAVAILABLE", error.code);

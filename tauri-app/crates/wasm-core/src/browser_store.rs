@@ -4,6 +4,11 @@
 use std::collections::BTreeSet;
 
 use js_sys::{Array, Function, Promise, Reflect};
+use runningcoach_app::availability_probe::register_availability;
+use runningcoach_app::calendar_edit_gate::{
+    CalendarEditReadiness, CalendarEditReadinessError, CalendarEditStorageStatus,
+};
+use runningcoach_app::calendar_state::CalendarStateRevisionV1;
 use runningcoach_app::shared_plan_read::register_plan_details;
 use runningcoach_data::commissioning::{
     status_from, CommissioningError, CommissioningEvidence, CommissioningProbe,
@@ -319,6 +324,14 @@ impl BrowserOwnerStore {
         register_plan_details(&mut self.commissioning, enabled, probe)
     }
 
+    pub fn register_availability_commissioning(
+        &mut self,
+        enabled: bool,
+        probe: Box<dyn CommissioningProbe>,
+    ) -> Result<(), CommissioningError> {
+        register_availability(&mut self.commissioning, enabled, probe)
+    }
+
     pub async fn commission(
         &self,
         evidence: CommissioningEvidence,
@@ -337,6 +350,7 @@ impl BrowserOwnerStore {
                 "a write artifact exists; safety history cannot be started",
             ));
         }
+
         if matches!(self.inspect_database().await?, Inspection::Snapshot(_)) {
             return Err(BrowserStoreError::invalid(
                 "browser safety history is already ready",
@@ -1026,6 +1040,39 @@ impl PendingWriteContext<'_> {
             return Err(BrowserStoreError::stale());
         }
         self.store.mutate_intent("finish", exact, exact).await
+    }
+}
+
+impl CalendarEditReadiness for BrowserOwnerStore {
+    fn inspect<'a>(
+        &'a self,
+        _athlete_id: &'a str,
+        _revision: CalendarStateRevisionV1,
+    ) -> BoxFuture<'a, Result<CalendarEditStorageStatus, CalendarEditReadinessError>> {
+        Box::pin(async move {
+            let status = self
+                .store_status()
+                .await
+                .map_err(|_| CalendarEditReadinessError)?;
+            let status = match status {
+                StoreStatus::Ready => {
+                    let scope = ResourceSet::new([Resource::Exclusive]);
+                    if self
+                        .pending(&scope)
+                        .await
+                        .map_err(|_| CalendarEditReadinessError)?
+                        .is_empty()
+                    {
+                        CalendarEditStorageStatus::Ready
+                    } else {
+                        CalendarEditStorageStatus::Busy
+                    }
+                }
+                StoreStatus::Uninitialized => CalendarEditStorageStatus::Uninitialized,
+                StoreStatus::LostOrUnreadable => CalendarEditStorageStatus::LostOrUnreadable,
+            };
+            Ok(status)
+        })
     }
 }
 
@@ -1977,6 +2024,47 @@ mod browser_tests {
                 .expect("registered commission")
         );
         cleanup(&registered_owner).await;
+
+        let availability_owner = owner("registered-availability-probe");
+        cleanup(&availability_owner).await;
+        let mut availability = BrowserOwnerStore::new(availability_owner.clone()).expect("store");
+        availability
+            .register_availability_commissioning(true, Box::new(FakeProbe(ProbeResult::NoArtifact)))
+            .expect("availability probe");
+        assert_eq!(
+            CalendarEditStorageStatus::Uninitialized,
+            availability
+                .inspect(
+                    "runner",
+                    CalendarStateRevisionV1 {
+                        generation: 1,
+                        revision: 1,
+                    },
+                )
+                .await
+                .expect("uninitialized status")
+        );
+        assert_eq!(
+            StoreStatus::Ready,
+            availability
+                .commission(CommissioningEvidence::StartNewSafetyHistory)
+                .await
+                .expect("registered availability commission")
+        );
+        assert_eq!(
+            CalendarEditStorageStatus::Ready,
+            availability
+                .inspect(
+                    "runner",
+                    CalendarStateRevisionV1 {
+                        generation: 1,
+                        revision: 2,
+                    },
+                )
+                .await
+                .expect("ready status")
+        );
+        cleanup(&availability_owner).await;
 
         let mut artifact = BrowserOwnerStore::new(owner_id.clone()).expect("store");
         artifact

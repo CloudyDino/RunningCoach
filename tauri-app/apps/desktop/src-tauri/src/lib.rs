@@ -8,6 +8,9 @@
 use runningcoach_app::availability_service::{
     CheckedSpanRowRef, SpanEditorTarget, SpanEditorTicket, SpanSaveOperation, SpanWriteResultV1,
 };
+use runningcoach_app::calendar_edit_gate::{
+    CalendarChooseMethodRequestV1, CalendarEditCapabilityV1, CalendarPrepareEditRequestV1,
+};
 use runningcoach_app::calendar_holder::{
     CalendarCommandErrorV1, CalendarSelectEntryRequestV1, CalendarSelectFolderRequestV1,
     CalendarShowMonthRequestV1,
@@ -199,6 +202,34 @@ async fn calendar_select_entry(
         .await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+async fn calendar_prepare_edit(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    entry_key: String,
+    revision: u64,
+) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+    runtime
+        .calendar_prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key,
+            revision,
+        })
+        .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn calendar_choose_method(
+    runtime: tauri::State<'_, ApplicationRuntime>,
+    reference: String,
+    revision: u64,
+    method: String,
+) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+    runtime.calendar_choose_method(CalendarChooseMethodRequestV1 {
+        reference,
+        revision,
+        method,
+    })
+}
+
 /// Resolve a stored pending operation server-side, then dispatch its registered recovery handler.
 #[tauri::command(rename_all = "camelCase")]
 async fn recover(
@@ -353,6 +384,8 @@ pub fn run() {
             calendar_show_month,
             calendar_select_folder,
             calendar_select_entry,
+            calendar_prepare_edit,
+            calendar_choose_method,
             recover,
             availability_open_span_editor,
             availability_save_span,
@@ -407,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn availability_commands_are_registered_but_unavailable_until_batch_b() {
+    fn availability_mutations_stay_unavailable_after_edit_capability_wiring() {
         let error = tauri::async_runtime::block_on(availability_open_span_editor(
             runningcoach_app::availability_service::SpanEditorTarget::New {
                 category: runningcoach_data::dtos::AvailabilityCategory::Holiday,
@@ -468,6 +501,8 @@ mod tests {
                 calendar_show_month,
                 calendar_select_folder,
                 calendar_select_entry,
+                calendar_prepare_edit,
+                calendar_choose_method,
                 recover,
                 availability_open_span_editor,
                 availability_save_span,
@@ -519,6 +554,8 @@ mod tests {
             "calendar_show_month",
             "calendar_select_folder",
             "calendar_select_entry",
+            "calendar_prepare_edit",
+            "calendar_choose_method",
             "auth_connect_key",
             "auth_oauth_start",
             "auth_oauth_cancel",

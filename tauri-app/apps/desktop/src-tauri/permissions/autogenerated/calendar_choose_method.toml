@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-calendar-choose-method"
+description = "Enables the calendar_choose_method command without any pre-configured scope."
+commands.allow = ["calendar_choose_method"]
+
+[[permission]]
+identifier = "deny-calendar-choose-method"
+description = "Denies the calendar_choose_method command without any pre-configured scope."
+commands.deny = ["calendar_choose_method"]

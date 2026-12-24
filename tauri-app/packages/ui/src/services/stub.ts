@@ -315,6 +315,12 @@ export class StubServices implements Services {
   selectEntry(_key: string | null): Promise<void> {
     return Promise.reject(new UnavailableError("selectEntry"));
   }
+  prepareCalendarEdit(_entryKey: string, _revision: number): Promise<never> {
+    return Promise.reject(new UnavailableError("prepareCalendarEdit"));
+  }
+  chooseCalendarMethod(_reference: string, _revision: number, _method: string): Promise<never> {
+    return Promise.reject(new UnavailableError("chooseCalendarMethod"));
+  }
 
   // BACKEND: runningcoach-domain MoveCheck and CalendarMoves.
   private moveCheck(workoutId: string, target: Day): MoveReview {

@@ -2,6 +2,7 @@
 //! committed projection; Tauri and Wasm expose only its narrow intents.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use chrono::{Datelike, NaiveDate};
@@ -16,13 +17,18 @@ use runningcoach_domain::run_activity::RunActivity;
 use serde::{Deserialize, Serialize};
 
 use crate::app_session::AppSession;
+use crate::calendar_edit_gate::{
+    AlwaysReadyCalendarEditReadiness, CalendarChooseMethodRequestV1, CalendarEditCapabilityV1,
+    CalendarEditReadiness, CalendarEditStorageStatus, CalendarPrepareEditRequestV1,
+    NativeCalendarEditReadiness, CALENDAR_METHODS,
+};
 use crate::calendar_month::{
     build_month, CalendarRevision, CalendarSelection, EntryContext, MonthInput, MonthReadWindows,
     SelectionKey, UnappliedPlan,
 };
 use crate::calendar_session::{
-    AppCalendarSession, CalendarPlanContext, CalendarPlanReadScope, CalendarPlanReads,
-    CalendarSession, CalendarSessionError,
+    AppCalendarSession, CalendarPlanContext, CalendarPlanReadScope, CalendarPlanReadStatus,
+    CalendarPlanReads, CalendarSession, CalendarSessionError,
 };
 use crate::calendar_state::{
     CalendarAlignment, CalendarFolder, CalendarNotice, CalendarReadFailure, CalendarState,
@@ -139,11 +145,15 @@ struct RefreshCommit {
     month_read: CalendarMonthRead,
 }
 
+static NEXT_EDIT_HOLDER_ID: AtomicU64 = AtomicU64::new(1);
+
 /// One connection's Calendar reader. State mutations are short; all I/O happens without the
 /// holder lock. Native callers may share this object across Tauri commands.
 pub struct CalendarHolder {
     session: Arc<dyn CalendarSession>,
     plan_reads: Arc<dyn CalendarPlanReads>,
+    edit_readiness: Arc<dyn CalendarEditReadiness>,
+    edit_holder_id: u64,
     data: Mutex<HolderData>,
     listener: Mutex<Option<Arc<SharedFn<(), ()>>>>,
 }
@@ -151,16 +161,40 @@ pub struct CalendarHolder {
 impl CalendarHolder {
     #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
     pub fn from_session(session: Arc<AppSession>) -> Self {
-        Self::new(
+        let readiness = Arc::new(NativeCalendarEditReadiness::new(session.write_access()));
+        Self::from_session_with_readiness(session, readiness)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+    pub fn from_session_with_readiness(
+        session: Arc<AppSession>,
+        readiness: Arc<dyn CalendarEditReadiness>,
+    ) -> Self {
+        Self::new_with_readiness(
             Arc::new(AppCalendarSession::new(session)),
             Arc::new(SharedCalendarPlanReads),
+            readiness,
         )
     }
 
     pub fn new(session: Arc<dyn CalendarSession>, plan_reads: Arc<dyn CalendarPlanReads>) -> Self {
+        Self::new_with_readiness(
+            session,
+            plan_reads,
+            Arc::new(AlwaysReadyCalendarEditReadiness),
+        )
+    }
+
+    pub fn new_with_readiness(
+        session: Arc<dyn CalendarSession>,
+        plan_reads: Arc<dyn CalendarPlanReads>,
+        edit_readiness: Arc<dyn CalendarEditReadiness>,
+    ) -> Self {
         Self {
             session,
             plan_reads,
+            edit_readiness,
+            edit_holder_id: NEXT_EDIT_HOLDER_ID.fetch_add(1, Ordering::Relaxed),
             data: Mutex::new(HolderData::default()),
             listener: Mutex::new(None),
         }
@@ -294,6 +328,176 @@ impl CalendarHolder {
         }
         self.publish();
         Ok(self.revision())
+    }
+
+    pub async fn prepare_edit(
+        &self,
+        request: CalendarPrepareEditRequestV1,
+    ) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+        self.invalidate_other_selection();
+        let key = SelectionKey::parse_opaque(&request.entry_key).ok_or_else(|| {
+            CalendarCommandErrorV1::invalid_input("The Calendar entry key is invalid.")
+        })?;
+        let (athlete_id, revision, plan_status, method, valid_zone) = {
+            let mut data = lock(&self.data);
+            if request.revision != data.state.revision {
+                return Err(CalendarCommandErrorV1::rejected(
+                    "The Calendar entry changed. Select it again.",
+                ));
+            }
+            if selection_for_key(&data.state, &key).is_none() {
+                return Err(CalendarCommandErrorV1::rejected(
+                    "The selected Calendar entry is no longer available.",
+                ));
+            }
+            let (plan_status, method) = data
+                .folder_read
+                .as_ref()
+                .map(|read| (read.plan.read_status, read.plan.method.clone()))
+                .unwrap_or((CalendarPlanReadStatus::NoPlan, None));
+            let valid_zone = data
+                .training_plan
+                .as_ref()
+                .and_then(|plan| plan.timezone.as_deref())
+                .is_some_and(|zone| zone.parse::<chrono_tz::Tz>().is_ok());
+            touch_revision(&mut data.state);
+            data.state.edit_capability = Some(CalendarEditCapabilityV1::Loading);
+            (
+                self.session.athlete_id(),
+                self.revision_locked(&data),
+                plan_status,
+                method,
+                valid_zone,
+            )
+        };
+        self.publish();
+        if !valid_zone {
+            return self.finish_edit_capability(
+                revision,
+                CalendarEditCapabilityV1::missing_context(
+                    "ATHLETE_ZONE_REQUIRED",
+                    "Set your time zone in intervals.icu before editing.",
+                ),
+            );
+        }
+        let storage = self
+            .edit_readiness
+            .inspect(&athlete_id, revision.clone())
+            .await
+            .unwrap_or(CalendarEditStorageStatus::LostOrUnreadable);
+        let capability = match storage {
+            CalendarEditStorageStatus::Ready => match plan_status {
+                CalendarPlanReadStatus::Known | CalendarPlanReadStatus::NoPlan => {
+                    CalendarEditCapabilityV1::Ready {
+                        reference: self.edit_reference(revision.revision, &request.entry_key),
+                        method,
+                    }
+                }
+                CalendarPlanReadStatus::NeedsMethod => CalendarEditCapabilityV1::NeedsMethod {
+                    reference: self.edit_reference(revision.revision, &request.entry_key),
+                    methods: CALENDAR_METHODS
+                        .iter()
+                        .map(|method| (*method).into())
+                        .collect(),
+                },
+                CalendarPlanReadStatus::MissingContext => {
+                    CalendarEditCapabilityV1::missing_context(
+                        "MISSING_PLAN_CONTEXT",
+                        "The selected plan does not have verified RunningCoach context.",
+                    )
+                }
+                CalendarPlanReadStatus::Unreadable => CalendarEditCapabilityV1::missing_context(
+                    "PLAN_CONTEXT_UNREADABLE",
+                    "The selected plan context could not be read.",
+                ),
+            },
+            CalendarEditStorageStatus::Uninitialized => {
+                CalendarEditCapabilityV1::storage_unavailable(
+                    "STORE_UNINITIALIZED",
+                    "Start new write safety history before editing.",
+                )
+            }
+            CalendarEditStorageStatus::LostOrUnreadable => {
+                CalendarEditCapabilityV1::storage_unavailable(
+                    "STORE_LOST_OR_UNREADABLE",
+                    "The local write safety history is unavailable.",
+                )
+            }
+            CalendarEditStorageStatus::Busy => CalendarEditCapabilityV1::storage_unavailable(
+                "WRITE_BUSY",
+                "Another write is already in progress for this athlete.",
+            ),
+        };
+        self.finish_edit_capability(revision, capability)
+    }
+
+    pub fn choose_method(
+        &self,
+        request: CalendarChooseMethodRequestV1,
+    ) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+        self.invalidate_other_selection();
+        if !CALENDAR_METHODS.contains(&request.method.as_str()) {
+            return Err(CalendarCommandErrorV1::invalid_input(
+                "The Calendar plan method is not supported.",
+            ));
+        }
+        let mut data = lock(&self.data);
+        if request.revision != data.state.revision {
+            return Err(CalendarCommandErrorV1::rejected(
+                "The Calendar entry changed. Prepare the edit again.",
+            ));
+        }
+        let current = data.state.edit_capability.clone();
+        let CalendarEditCapabilityV1::NeedsMethod { reference, .. } =
+            current.unwrap_or_else(|| {
+                CalendarEditCapabilityV1::missing_context(
+                    "PREPARE_EDIT_REQUIRED",
+                    "Prepare the Calendar entry before choosing a method.",
+                )
+            })
+        else {
+            return Err(CalendarCommandErrorV1::rejected(
+                "Choose a method only after Calendar asks for one.",
+            ));
+        };
+        if reference != request.reference {
+            return Err(CalendarCommandErrorV1::rejected(
+                "The Calendar method choice no longer matches this entry.",
+            ));
+        }
+        let ready = CalendarEditCapabilityV1::Ready {
+            reference,
+            method: Some(request.method),
+        };
+        touch_revision(&mut data.state);
+        data.state.edit_capability = Some(ready.clone());
+        drop(data);
+        self.publish();
+        Ok(ready)
+    }
+
+    fn finish_edit_capability(
+        &self,
+        prepared: CalendarStateRevisionV1,
+        capability: CalendarEditCapabilityV1,
+    ) -> Result<CalendarEditCapabilityV1, CalendarCommandErrorV1> {
+        let mut data = lock(&self.data);
+        if self.revision_locked(&data) != prepared {
+            return Err(CalendarCommandErrorV1::rejected(
+                "The Calendar entry changed while edit eligibility was checked.",
+            ));
+        }
+        data.state.edit_capability = Some(capability.clone());
+        drop(data);
+        self.publish();
+        Ok(capability)
+    }
+
+    fn edit_reference(&self, revision: u64, entry_key: &str) -> String {
+        format!(
+            "calendar-edit:{}:{revision}:{entry_key}",
+            self.edit_holder_id
+        )
     }
 
     fn begin_refresh(&self, requested_month: Option<NaiveDate>) -> ReadToken {
@@ -634,7 +838,7 @@ impl CalendarHolder {
         } else {
             Vec::new()
         };
-        let plan = self.plan_reads.read(CalendarPlanReadScope {
+        let mut plan = self.plan_reads.read(CalendarPlanReadScope {
             owner_id: self.session.owner_id(),
             athlete_id: token.athlete_id.clone(),
             connected_athlete_ids: self.session.athlete_ids(),
@@ -644,6 +848,9 @@ impl CalendarHolder {
             applied_folder_id: applied,
             preferences: preferences.clone(),
         });
+        if preference_notice.is_some() {
+            plan.read_status = CalendarPlanReadStatus::Unreadable;
+        }
         Ok(FolderRead {
             folder,
             workouts,
@@ -1093,6 +1300,7 @@ fn dedupe_events(events: Vec<CalendarEvent>) -> Vec<CalendarEvent> {
 
 fn touch_revision(state: &mut CalendarState) {
     state.revision = state.revision.wrapping_add(1);
+    state.edit_capability = None;
 }
 
 fn reproject_selection(
@@ -1783,6 +1991,147 @@ mod tests {
         let after = holder.snapshot();
         assert_eq!(before.revision, after.revision);
         assert_eq!(before.selection, after.selection);
+    }
+
+    #[test]
+    fn explicit_edit_preparation_returns_typed_plan_and_storage_refusals() {
+        let source = FakeCalendarSession::new();
+        let holder = holder(&source);
+        let snapshot = refresh(&holder);
+        let key = snapshot.weeks[0].days[1].entries[0].key.clone().unwrap();
+
+        let capability = block_on(holder.prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key: key,
+            revision: snapshot.revision,
+        }))
+        .expect("edit preparation");
+        let CalendarEditCapabilityV1::NeedsMethod { reference, methods } = capability else {
+            panic!("an owned folder without current-app details needs a method");
+        };
+        assert_eq!(methods, vec!["DANIELS", "SINGLES"]);
+
+        let ready = holder
+            .choose_method(CalendarChooseMethodRequestV1 {
+                reference,
+                revision: holder.snapshot().revision,
+                method: "DANIELS".to_string(),
+            })
+            .expect("method choice");
+        assert!(matches!(
+            ready,
+            CalendarEditCapabilityV1::Ready {
+                method: Some(ref method),
+                ..
+            } if method == "DANIELS"
+        ));
+    }
+
+    #[test]
+    fn edit_references_cannot_be_replayed_into_another_holder() {
+        let source = FakeCalendarSession::new();
+        let previous = holder(&source);
+        let current = holder(&source);
+        let previous_snapshot = refresh(&previous);
+        let current_snapshot = refresh(&current);
+        let key = previous_snapshot.weeks[0].days[1].entries[0]
+            .key
+            .clone()
+            .unwrap();
+        let CalendarEditCapabilityV1::NeedsMethod {
+            reference: previous_ref,
+            ..
+        } = block_on(previous.prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key: key.clone(),
+            revision: previous_snapshot.revision,
+        }))
+        .unwrap()
+        else {
+            panic!("needs method");
+        };
+        let CalendarEditCapabilityV1::NeedsMethod { .. } =
+            block_on(current.prepare_edit(CalendarPrepareEditRequestV1 {
+                entry_key: key,
+                revision: current_snapshot.revision,
+            }))
+            .unwrap()
+        else {
+            panic!("needs method");
+        };
+        assert!(current
+            .choose_method(CalendarChooseMethodRequestV1 {
+                reference: previous_ref,
+                revision: current.snapshot().revision,
+                method: "DANIELS".to_string(),
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn explicit_edit_preparation_is_ready_for_live_validated_plan_context() {
+        let source = FakeCalendarSession::new();
+        lock(&source.state)
+            .preferences
+            .plans
+            .insert("8".to_string(), plan_record(8, "owner", "runner"));
+        let holder = holder(&source);
+        let snapshot = refresh(&holder);
+        let key = snapshot.weeks[0].days[1].entries[0].key.clone().unwrap();
+        let capability = block_on(holder.prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key: key,
+            revision: snapshot.revision,
+        }))
+        .expect("native eligibility");
+        assert!(matches!(
+            capability,
+            CalendarEditCapabilityV1::Ready {
+                method: Some(ref method),
+                ..
+            } if method == "DANIELS"
+        ));
+    }
+
+    #[test]
+    fn no_plan_context_keeps_loose_entry_eligibility_server_owned() {
+        let source = FakeCalendarSession::new();
+        let holder = holder(&source);
+        refresh(&holder);
+        block_on(holder.select_folder(CalendarSelectFolderRequestV1 { folder_id: None }))
+            .expect("no plan");
+        let snapshot = holder.snapshot();
+        let key = snapshot.weeks[0].days[1].entries[0].key.clone().unwrap();
+        let capability = block_on(holder.prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key: key,
+            revision: snapshot.revision,
+        }))
+        .expect("loose eligibility");
+        assert!(matches!(
+            capability,
+            CalendarEditCapabilityV1::Ready { method: None, .. }
+        ));
+    }
+
+    #[test]
+    fn explicit_edit_preparation_refuses_unreadable_or_stale_context() {
+        let source = FakeCalendarSession::new();
+        lock(&source.state).preference_failure = Some(false);
+        let holder = holder(&source);
+        let snapshot = refresh(&holder);
+        let key = snapshot.weeks[0].days[1].entries[0].key.clone().unwrap();
+        let capability = block_on(holder.prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key: key,
+            revision: snapshot.revision,
+        }))
+        .expect("typed refusal");
+        assert!(matches!(
+            capability,
+            CalendarEditCapabilityV1::StorageUnavailable { .. }
+                | CalendarEditCapabilityV1::MissingPlanContext { .. }
+        ));
+        assert!(block_on(holder.prepare_edit(CalendarPrepareEditRequestV1 {
+            entry_key: "event:999".to_string(),
+            revision: snapshot.revision,
+        }))
+        .is_err());
     }
 
     #[test]

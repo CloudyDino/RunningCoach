@@ -27,6 +27,8 @@ export const ownership = {
   showMonth: "04",
   selectFolder: "04",
   selectEntry: "04",
+  prepareCalendarEdit: "05",
+  chooseCalendarMethod: "05",
   checkMove: "05",
   moveWorkout: "05",
   checkDelete: "05",
@@ -53,7 +55,7 @@ export const ownerMembers = {
   "03": ["updateDraft", "addRaceResult", "reviewReplace", "createPlan", "updateGoal",
     "openRealign", "closeRealign", "previewRealign", "realign"],
   "04": ["showMonth", "selectFolder", "selectEntry"],
-  "05": ["checkMove", "moveWorkout", "checkDelete", "deleteWorkout", "openSpanEditor", "saveSpan", "deleteSpan", "resolveSpan"],
+  "05": ["prepareCalendarEdit", "chooseCalendarMethod", "checkMove", "moveWorkout", "checkDelete", "deleteWorkout", "openSpanEditor", "saveSpan", "deleteSpan", "resolveSpan"],
   "06": ["setFilter", "selectSuggestionsPlan", "analyse", "reviewSuggestion", "decideSuggestion", "applyAway", "setThreshold"],
   "07": ["setPreferences", "setCeiling"],
 } as const satisfies Record<SliceId, readonly (keyof Services)[]>;

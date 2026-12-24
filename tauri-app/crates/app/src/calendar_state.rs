@@ -9,6 +9,7 @@ use runningcoach_domain::workout_classifier;
 use runningcoach_domain::workout_model::{DistanceUnit, WorkoutDoc};
 use serde::{Deserialize, Serialize};
 
+use crate::calendar_edit_gate::CalendarEditCapabilityV1;
 use crate::calendar_month::{
     CalendarDay, CalendarRevision, CalendarSelection, CalendarWeek, DayEntry, EntryState,
     MonthProjection, SelectionKey, SpanEntry,
@@ -72,6 +73,7 @@ pub struct CalendarState {
     pub notices: Vec<CalendarNotice>,
     pub revision: u64,
     pub read_revision: CalendarRevision,
+    pub edit_capability: Option<CalendarEditCapabilityV1>,
 }
 
 impl CalendarState {
@@ -171,6 +173,7 @@ pub struct CalendarStateV1 {
     pub notices: Vec<CalendarNoticeV1>,
     pub revision: u64,
     pub read_revision: CalendarReadRevisionV1,
+    pub edit_capability: Option<CalendarEditCapabilityV1>,
 }
 
 impl From<&CalendarState> for CalendarStateV1 {
@@ -246,6 +249,7 @@ impl From<&CalendarState> for CalendarStateV1 {
                 folder_request: state.read_revision.folder_request,
                 source_revision: state.read_revision.source_revision,
             },
+            edit_capability: state.edit_capability.clone(),
         }
     }
 }

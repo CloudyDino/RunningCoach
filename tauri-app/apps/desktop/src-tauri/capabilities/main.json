@@ -17,6 +17,8 @@
     "allow-calendar-show-month",
     "allow-calendar-select-folder",
     "allow-calendar-select-entry",
+    "allow-calendar-prepare-edit",
+    "allow-calendar-choose-method",
     "allow-recover",
     "allow-availability-open-span-editor",
     "allow-availability-save-span",

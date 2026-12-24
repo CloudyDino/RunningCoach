@@ -2,12 +2,17 @@
 #![cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use js_sys::{Function, Object, Promise, Reflect};
 use runningcoach_app::app_session::{AppSession, SessionPolicy};
+use runningcoach_app::availability_probe::{
+    AvailabilityCommissioningProbe, AvailabilityProbeReads,
+};
+use runningcoach_app::calendar_edit_gate::CalendarEditReadiness;
 use runningcoach_app::calendar_holder::CalendarHolder;
 use runningcoach_app::preferences_services::PreferencesServices;
 use runningcoach_app::session_graph::{ServiceSlot, SessionGraph};
@@ -17,6 +22,8 @@ use runningcoach_app::sign_in_holder::{
 };
 use runningcoach_app::write_coordinator::WriteCoordinator;
 use runningcoach_data::credentials::{Secret, SecretStoreAccess, SecretStoreException};
+use runningcoach_data::dtos::EventDto;
+use runningcoach_data::intervals_api_exception::IntervalsApiException;
 use runningcoach_data::intervals_auth::ApiCredentials;
 use runningcoach_data::intervals_client::{IntervalsClient, BASE_URL};
 use runningcoach_data::maybe_send::BoxFuture;
@@ -296,20 +303,38 @@ impl ConnectPlatform<AppSession> for BrowserConnectPlatform {
         owner_id: String,
         athlete_ids: Vec<String>,
     ) -> Arc<AppSession> {
-        let store = Arc::new(BrowserOwnerStore::new(owner_id.clone()).expect("valid owner"));
+        let probe = Arc::new(BrowserAvailabilityProbeReads {
+            client: Arc::clone(&client),
+            owner_id: owner_id.clone(),
+            athlete_ids: athlete_ids.clone(),
+        });
+        let mut store = BrowserOwnerStore::new(owner_id.clone()).expect("valid owner");
+        store
+            .register_availability_commissioning(
+                true,
+                Box::new(AvailabilityCommissioningProbe::new(probe)),
+            )
+            .expect("availability probe registration");
+        let store = Arc::new(store);
+        let preference_store: Arc<dyn runningcoach_data::preferences_access::PreferencesAccess> =
+            Arc::<BrowserOwnerStore>::clone(&store);
         let session = runningcoach_app::sign_in_holder::new_app_session(
             client,
             &owner_id,
             athlete_ids,
             Arc::new(WriteCoordinator::new()),
-            PreferencesServices::new(store),
+            PreferencesServices::new(preference_store),
             browser_now,
             local_date,
             SessionPolicy::default(),
             None::<DistanceUnit>,
         )
         .expect("holder validates the athlete roster before opening a session");
-        let calendar = Arc::new(CalendarHolder::from_session(Arc::clone(&session)));
+        let readiness: Arc<dyn CalendarEditReadiness> = store;
+        let calendar = Arc::new(CalendarHolder::from_session_with_readiness(
+            Arc::clone(&session),
+            readiness,
+        ));
         session::attach_graph(Rc::new(
             SessionGraph::new(Arc::clone(&session)).with_typed_slots(session::CalendarGraphSlots {
                 calendar: ServiceSlot::registered(calendar),
@@ -547,6 +572,54 @@ fn composition() -> Result<Rc<BrowserSignIn>, JsValue> {
 fn browser_now() -> DateTime<Utc> {
     DateTime::from_timestamp_millis(js_sys::Date::now() as i64)
         .expect("the browser clock is a representable instant")
+}
+
+struct BrowserAvailabilityProbeReads {
+    client: Arc<IntervalsClient>,
+    owner_id: String,
+    athlete_ids: Vec<String>,
+}
+
+impl AvailabilityProbeReads for BrowserAvailabilityProbeReads {
+    fn owner_id(&self) -> &str {
+        &self.owner_id
+    }
+
+    fn athlete_ids(&self) -> Vec<String> {
+        self.athlete_ids.clone()
+    }
+
+    fn today(&self) -> NaiveDate {
+        browser_today()
+    }
+
+    fn events<'a>(
+        &'a self,
+        athlete_id: &'a str,
+        first: &'a str,
+        last: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<EventDto>, IntervalsApiException>> {
+        let categories = BTreeSet::from([
+            "SICK".to_string(),
+            "INJURED".to_string(),
+            "HOLIDAY".to_string(),
+        ]);
+        Box::pin(async move {
+            self.client
+                .get_events(athlete_id, first, last, &categories)
+                .await
+        })
+    }
+}
+
+fn browser_today() -> NaiveDate {
+    let now = js_sys::Date::new_0();
+    NaiveDate::from_ymd_opt(
+        now.get_full_year() as i32,
+        now.get_month() + 1,
+        now.get_date(),
+    )
+    .expect("browser date components are valid")
 }
 
 fn local_date(instant: DateTime<Utc>) -> NaiveDate {

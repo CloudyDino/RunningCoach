@@ -205,6 +205,20 @@ later editor/recovery holders. The fixture paths are evidence only; no productio
 through to them, and the ticketed commands remain disabled until batch B registers the commissioning
 probe and operation gates.
 
+## 2026-12-24 — Slice 05 B: Calendar edit capability
+
+Calendar now publishes one typed explicit-action capability:
+`loading`, `ready`, `needsMethod`, `missingPlanContext` or `storageUnavailable`. Native and web
+`prepareCalendarEdit` / `chooseCalendarMethod` routes are wired through the Calendar bridge and
+narrow Tauri/Wasm commands. They bind to the committed entry/revision and athlete selection, use 03's
+live record context and strict time-zone validation, and never mutate upstream data.
+
+The browser owner store registers 05 A's availability commissioning probe as enabled and supplies
+F6 readiness plus journal-conflict status to the gate. Missing/unreadable history refuses
+eligibility; `chooseCalendarMethod` stores no history and is only an ephemeral server-owned choice
+for a verified external owned folder. Move, swap, delete, save/delete/resolve span and all C–E UI
+actions remain explicitly unavailable.
+
 ## 2026-12-23 — Slice 01 A1 API-key adapter boundary
 
 Production Tauri and Wasm entry points now own API-key sign-in, offline restore, key replacement,

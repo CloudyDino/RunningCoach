@@ -749,6 +749,19 @@ included.
 - The read-only availability `CommissioningProbe` is implemented and tested but not registered;
   batch B owns enabling it with the operation. Native and Wasm command names and ACL are present,
   but return the explicit unavailable envelope and no production `AvailabilityBridge` is composed.
+
+### App — Calendar edit capability and commissioning (slice 05 batch B)
+
+- Added `calendar_prepare_edit` / `calendar_choose_method` with one typed capability:
+  loading, ready, needsMethod, missing plan context or storage unavailable. The capability binds
+  owner/athlete entry identity, committed Calendar revision and strict athlete-zone context.
+- The Calendar holder consumes 03's live selected-plan read status. Valid records and loose
+  no-plan entries can become eligible; foreign/malformed/unreadable context refuses. A verified
+  external folder may request a constrained server-owned method choice, without persisting a
+  record or enabling a write.
+- Browser production registers the 05 A availability commissioning probe and consumes F6
+  `Ready`/`Uninitialized`/`LostOrUnreadable` plus pending-intent status. Desktop consumes its
+  per-athlete write gate. All C–E mutation routes and the `AvailabilityBridge` remain unavailable.
 ### Slice 01 A1 — API-key connection lifecycle (2026-12-23)
 
 `crates/app/src/sign_in_holder.rs` ports the API-key subset of `ConnectHolder`: trimmed owner/key

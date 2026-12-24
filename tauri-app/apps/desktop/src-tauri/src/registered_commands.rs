@@ -12,6 +12,8 @@ pub const COMMANDS: &[&str] = &[
     "calendar_show_month",
     "calendar_select_folder",
     "calendar_select_entry",
+    "calendar_prepare_edit",
+    "calendar_choose_method",
     "recover",
     "availability_open_span_editor",
     "availability_save_span",

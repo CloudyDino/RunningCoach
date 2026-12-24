@@ -267,8 +267,14 @@ export interface CalendarReadState {
   dismissed: boolean; loading: boolean; error: CalendarReadFailure | null; notices: CalendarReadNotice[];
   /** Fixture-only wider span read used by Settings; production B2 emits a separate TimeOffSnapshot. */
   timeOffSpans?: CalendarReadSpan[];
-  revision: number; readRevision: CalendarReadRevision;
+  revision: number; readRevision: CalendarReadRevision; editCapability?: CalendarEditCapability | null;
 }
+export type CalendarEditCapability =
+  | { kind: "loading" }
+  | { kind: "ready"; reference: string; method: string | null }
+  | { kind: "needsMethod"; reference: string; methods: string[] }
+  | { kind: "missingPlanContext"; code: string; message: string }
+  | { kind: "storageUnavailable"; code: string; message: string };
 /** Kotlin CalendarState: the month shown, the plan folder picked, its weeks and the selected entry. */
 export interface CalendarState {
   month: Day; folderId: string; archived: boolean; weeks: CalendarWeek[]; selected?: CalendarEntry;
@@ -429,6 +435,8 @@ export interface Services {
   showMonth(month: Day): Promise<void>;
   selectFolder(id: string): Promise<void>;
   selectEntry(key: string | null): Promise<void>;
+  prepareCalendarEdit(entryKey: string, revision: number): Promise<CalendarEditCapability>;
+  chooseCalendarMethod(reference: string, revision: number, method: string): Promise<CalendarEditCapability>;
   checkMove(workoutId: string, target: Day): Promise<MoveReview>;
   moveWorkout(review: MoveReview, deviation?: string): Promise<void>;
   checkDelete(workoutId: string): Promise<DeleteReview>;
