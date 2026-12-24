@@ -16,14 +16,46 @@ use serde_json::Value;
 use crate::preference_records::{deletion_state, AppPreferences};
 
 /// The storage schema version this build reads and writes.
-pub const CURRENT_SCHEMA: u32 = 1;
+pub const CURRENT_SCHEMA: u32 = 2;
 
 /// One schema migration: a stored tree at schema version `n`, to version `n + 1`.
 pub type Migration = fn(Value) -> Result<Value, StoreError>;
 
-/// The ordered migration table. [`MIGRATIONS`][i] migrates a tree at schema version `i` to `i + 1`;
-/// it is empty for v1, the first schema the new app writes, so there is nothing to migrate from.
-pub const MIGRATIONS: &[Migration] = &[];
+/// The ordered migration table. [`MIGRATIONS`][i] migrates a tree at schema version `i` to `i + 1`.
+/// Version 0 was never written by the new app; v1 gains each [`PlanRecord`]'s independent schema.
+pub const MIGRATIONS: &[Migration] = &[reject_v0, migrate_v1_to_v2];
+
+fn reject_v0(_: Value) -> Result<Value, StoreError> {
+    Err(StoreError::Corrupt(
+        "no migration from schema version 0".to_string(),
+    ))
+}
+
+fn migrate_v1_to_v2(mut tree: Value) -> Result<Value, StoreError> {
+    let state = tree
+        .get_mut("state")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| StoreError::Corrupt("stored v1 state is invalid".to_string()))?;
+    let plans = state
+        .entry("plans")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()))
+        .as_object_mut()
+        .ok_or_else(|| StoreError::Corrupt("stored v1 plan map is invalid".to_string()))?;
+    for record in plans.values_mut() {
+        let record = record
+            .as_object_mut()
+            .ok_or_else(|| StoreError::Corrupt("stored v1 plan record is invalid".to_string()))?;
+        record.remove("browserHistoryStartedOn");
+        record.insert(
+            "recordSchemaVersion".to_string(),
+            Value::from(crate::preference_records::PlanRecord::RECORD_SCHEMA_VERSION),
+        );
+    }
+    tree.as_object_mut()
+        .ok_or_else(|| StoreError::Corrupt("stored v1 envelope is invalid".to_string()))?
+        .insert("schemaVersion".to_string(), Value::from(CURRENT_SCHEMA));
+    Ok(tree)
+}
 
 /// Why stored state could not be read or written.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,6 +225,7 @@ impl StoredState<AppPreferences> {
                 }),
                 "deleted workout is invalid",
             )?;
+            plan.validate_schema().map_err(StoreError::Corrupt)?;
         }
         Ok(())
     }

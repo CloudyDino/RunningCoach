@@ -2371,3 +2371,39 @@ batches. Decisions:
   and zero writes. The native loopback and both stale-guard selectors pass 100 consecutive loops
   each. Calendar rendering, screenshot assertions and read-stub retirement remain batch C.
 
+## 2026-12-23 — Slice 03 batch 1b: fresh plan records, shared details and commissioning
+
+- **The local and shared schemas are independently versioned.** `PlanRecord` now writes
+  `recordSchemaVersion: 1` inside the owner store and rejects a missing, unknown or unsupported
+  record version. The outer `StoredState` advances to v2; its ordered v1→v2 migration stamps each
+  plan record and removes the never-consumed browser-history marker. A future plan-record change
+  advances the nested version without changing the local record's operational fields by accident.
+- **The folder block is canonical new-app data only.** `SharedPlanDetails` is encoded as one
+  `<!-- runningcoach:plan-details` block containing `schemaVersion: 1` and only shared plan intent,
+  dates, units, goal, ceiling, anchor and basis. Local move/delete/deviation state, pending detail
+  edits and baselines are never copied into a folder description. Unknown fields, duplicate or mixed
+  markers, unsupported versions and noncanonical payloads are refused. The old `runningcoach:v1`
+  marker is foreign text, never a fallback decoder and never ownership evidence.
+- **Description replacement is exact outside the owned block.** The data codec adds the first
+  block or replaces one validated canonical block while preserving every byte of unrelated text.
+  The app layer additionally verifies the connected owner, selected athlete, current owner folder,
+  folder id and semantic plan values before returning replacement text. No writer or command calls
+  this path in batch 1b.
+- **`SharedPlanRead` is the cross-slice read contract.** It returns `Found`, `ProvenAbsent`,
+  `Foreign`, `Malformed` or `Unreadable`; `Found` carries the effective in-memory `PlanRecord`,
+  optional validated shared details, local-history availability and applied status. Pending local
+  goal/ceiling edits are merged read-only and can report a remote conflict, but the durable
+  `SharedDetailsBaseline` is not updated by a read.
+- **Consumers receive explicit adapters, not automatic UI enablement.**
+  `SharedCalendarPlanReads` implements the 04 B seam from owner-folder descriptions and local
+  operational records, and the 1a generator now backs its applied-plan slot through the same read.
+  `CalendarHolder::from_session` deliberately stays on `UnavailableCalendarPlanReads`, so no
+  Calendar screen or production route flips in this batch. The concrete adapter is available for
+  04's final wiring.
+- **Plan-details commissioning is registered behind the browser owner store.** The read-only
+  probe lists owner folders and reports valid, malformed or unsupported new-app plan blocks as
+  prior artifacts; old Kotlin blocks remain negative. The named
+  `plan-details` operation can be registered enabled or disabled. Browser commissioning refuses an
+  enabled operation without this probe and reaches `Ready` only after the registered no-artifact
+  probe runs. Plan writes remain disabled.
+

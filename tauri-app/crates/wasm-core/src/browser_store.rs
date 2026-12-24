@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use js_sys::{Array, Function, Promise, Reflect};
+use runningcoach_app::shared_plan_read::register_plan_details;
 use runningcoach_data::commissioning::{
     status_from, CommissioningError, CommissioningEvidence, CommissioningProbe,
     CommissioningRegistry, LocalStoreObservation, StoreStatus,
@@ -308,6 +309,14 @@ impl BrowserOwnerStore {
         probe: Box<dyn CommissioningProbe>,
     ) -> Result<(), CommissioningError> {
         self.commissioning.register_probe(operation, probe)
+    }
+
+    pub fn register_plan_details_commissioning(
+        &mut self,
+        enabled: bool,
+        probe: Box<dyn CommissioningProbe>,
+    ) -> Result<(), CommissioningError> {
+        register_plan_details(&mut self.commissioning, enabled, probe)
     }
 
     pub async fn commission(
@@ -1654,6 +1663,9 @@ mod browser_tests {
     use runningcoach_app::athlete_reads::AthleteReads;
     use runningcoach_app::preferences_services::PreferencesServices;
     use runningcoach_app::session_graph::SessionGraph;
+    use runningcoach_app::shared_plan_read::{
+        PlanDetailsCommissioningProbe, PlanDetailsProbeSource, PLAN_DETAILS_COMMISSIONING_OPERATION,
+    };
     use runningcoach_app::write_coordinator::WriteCoordinator;
     use runningcoach_data::commissioning::{ProbeResult, StoreStatus};
     use runningcoach_data::intervals_auth::ApiCredentials;
@@ -1667,6 +1679,7 @@ mod browser_tests {
     use runningcoach_data::transport_platform::{
         Platform, Transport, TransportFailure, TransportRequest, TransportResponse,
     };
+    use runningcoach_domain::folder_snapshot::FolderSnapshot;
     use serde_json::json;
     use wasm_bindgen_test::*;
 
@@ -1682,6 +1695,18 @@ mod browser_tests {
             _owner_id: &'a str,
         ) -> BoxFuture<'a, Result<ProbeResult, CommissioningError>> {
             Box::pin(std::future::ready(Ok(self.0)))
+        }
+    }
+
+    struct NoPlanFolders(String);
+
+    impl PlanDetailsProbeSource for NoPlanFolders {
+        fn owner_id(&self) -> &str {
+            &self.0
+        }
+
+        fn owner_folders(&self) -> BoxFuture<'_, Result<Vec<FolderSnapshot>, CommissioningError>> {
+            Box::pin(std::future::ready(Ok(Vec::new())))
         }
     }
 
@@ -1761,10 +1786,12 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn enabled_operations_require_probes_and_probe_artifacts_block_commissioning() {
-        let owner = owner("probe");
-        cleanup(&owner).await;
-        let mut missing = BrowserOwnerStore::new(owner.clone()).expect("store");
-        missing.register_operation("plan", true).expect("operation");
+        let owner_id = owner("probe");
+        cleanup(&owner_id).await;
+        let mut missing = BrowserOwnerStore::new(owner_id.clone()).expect("store");
+        missing
+            .register_operation(PLAN_DETAILS_COMMISSIONING_OPERATION, true)
+            .expect("operation");
         assert!(missing
             .commission(CommissioningEvidence::StartNewSafetyHistory)
             .await
@@ -1774,7 +1801,27 @@ mod browser_tests {
             missing.store_status().await.unwrap()
         );
 
-        let mut artifact = BrowserOwnerStore::new(owner.clone()).expect("store");
+        let registered_owner = owner("registered-plan-probe");
+        cleanup(&registered_owner).await;
+        let mut registered = BrowserOwnerStore::new(registered_owner.clone()).expect("store");
+        registered
+            .register_plan_details_commissioning(
+                true,
+                Box::new(PlanDetailsCommissioningProbe::new(Arc::new(NoPlanFolders(
+                    registered_owner.clone(),
+                )))),
+            )
+            .expect("probe");
+        assert_eq!(
+            StoreStatus::Ready,
+            registered
+                .commission(CommissioningEvidence::StartNewSafetyHistory)
+                .await
+                .expect("registered commission")
+        );
+        cleanup(&registered_owner).await;
+
+        let mut artifact = BrowserOwnerStore::new(owner_id.clone()).expect("store");
         artifact
             .register_operation("span", true)
             .expect("operation");
@@ -1790,7 +1837,7 @@ mod browser_tests {
             .await
             .is_err());
         assert!(!read_owner_marker(&artifact.marker_key).unwrap());
-        cleanup(&owner).await;
+        cleanup(&owner_id).await;
     }
 
     #[wasm_bindgen_test]

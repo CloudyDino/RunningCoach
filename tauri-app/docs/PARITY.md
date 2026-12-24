@@ -134,3 +134,20 @@ cargo test -p runningcoach-app --test generator_parity
 
 The corpus is read-only. It intentionally excludes plan/history imports, the 1b codec and every
 Create, Apply, Goal and Realign path.
+
+## 2026-12-23 — Slice 03 batch 1b storage goldens
+
+The new-app storage contract has no Kotlin byte parity:
+
+- `crates/data/tests/fixtures/stored_state/v2.json` is the current outer state golden;
+  `v1.json` remains the input for the tested v1→v2 migration;
+- `crates/data/tests/fixtures/plan_record/v1.json` pins the independently versioned local
+  `PlanRecord`;
+- `crates/data/tests/fixtures/plan_details/v1.json` pins the canonical shared payload; the block
+  framing, replacement and foreign/malformed/unsupported cases are covered in
+  `crates/data/tests/plan_details.rs`.
+
+`cargo test -p runningcoach-data --test plan_details` and
+`cargo test -p runningcoach-data --test stored_state` must pass without fixture regeneration.
+Read-only shared-detail merging is exercised in `runningcoach-app`; no Kotlin storage encoder is
+used to regenerate these fixtures, and no legacy Kotlin marker participates in parity.

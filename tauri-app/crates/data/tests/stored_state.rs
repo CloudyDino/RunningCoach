@@ -14,7 +14,8 @@ use runningcoach_data::stored_state::{
 };
 use serde_json::{json, Value};
 
-const GOLDEN: &str = include_str!("fixtures/stored_state/v1.json");
+const V1_GOLDEN: &str = include_str!("fixtures/stored_state/v1.json");
+const GOLDEN: &str = include_str!("fixtures/stored_state/v2.json");
 
 fn stored_date(text: &str) -> NaiveDate {
     text.parse().expect("a valid stored date")
@@ -76,7 +77,7 @@ fn base_state() -> StoredState<AppPreferences> {
 fn stamp_v1(mut tree: Value) -> Result<Value, StoreError> {
     tree.as_object_mut()
         .expect("a stored tree is an object")
-        .insert("schemaVersion".to_string(), Value::from(CURRENT_SCHEMA));
+        .insert("schemaVersion".to_string(), Value::from(1));
     Ok(tree)
 }
 
@@ -99,25 +100,30 @@ fn the_golden_round_trips() {
     );
 }
 
-/// The production migration table is empty for v1, so there is nothing to migrate from.
+/// The v1-to-v2 production migration adds each PlanRecord's independent schema version.
 #[test]
-fn the_migration_table_is_empty_for_v1() {
-    assert_eq!(CURRENT_SCHEMA, 1);
-    assert!(MIGRATIONS.is_empty());
+fn the_v1_state_migrates_to_the_versioned_plan_record() {
+    assert_eq!(CURRENT_SCHEMA, 2);
+    let migrated = StoredState::load(V1_GOLDEN).expect("v1 migrates");
+    assert_eq!(migrated.schema_version, CURRENT_SCHEMA);
+    assert_eq!(migrated.state, base_preferences());
+    migrated
+        .validate("i1")
+        .expect("the migrated state validates");
 }
 
 /// A test-only v0→v1 migration runs through the hook; without one, a v0 state is refused as
 /// corrupt rather than silently read.
 #[test]
 fn a_v0_state_migrates_through_a_test_hook() {
-    let mut v0 = serde_json::from_str::<Value>(GOLDEN).expect("the golden parses");
+    let mut v0 = serde_json::from_str::<Value>(V1_GOLDEN).expect("the v1 golden parses");
     v0.as_object_mut()
         .expect("an object")
         .insert("schemaVersion".to_string(), Value::from(0));
     let text = v0.to_string();
 
-    let migrations: &[Migration] = &[stamp_v1];
-    let state = StoredState::load_with(&text, migrations).expect("the hook migrates v0 to v1");
+    let migrations: &[Migration] = &[stamp_v1, MIGRATIONS[1]];
+    let state = StoredState::load_with(&text, migrations).expect("the hook migrates v0 to v2");
     assert_eq!(state.schema_version, CURRENT_SCHEMA);
     assert_eq!(state.state, base_preferences());
 
@@ -175,13 +181,12 @@ fn corrupt_input_is_refused() {
 /// corruption rather than text that a later validator may reinterpret.
 #[test]
 fn a_malformed_persisted_date_is_refused_during_load() {
-    let plan = r#""folderId":700,"ownerId":"i1","athleteId":"i2","method":"DANIELS","volumeCeilingMetersConfigured":false,"volumeCeilingSecondsConfigured":false"#;
+    let plan = r#""recordSchemaVersion":1,"folderId":700,"ownerId":"i1","athleteId":"i2","method":"DANIELS","volumeCeilingMetersConfigured":false,"volumeCeilingSecondsConfigured":false"#;
     let cases = [
         r#"{"schemaVersion":1,"state":{"athletes":{"i2":{"manualRaceResults":[{"date":"2026-02-30","distanceMeters":5000.0,"timeSeconds":1200.0}]}}}}"#.to_string(),
         format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"raceDate":"2026-13-01"}}}}}}}}"#),
         format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"requestedStartDate":"2026-02-30"}}}}}}}}"#),
         format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"builtOn":"2026-02-30"}}}}}}}}"#),
-        format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"browserHistoryStartedOn":"2026-02-30"}}}}}}}}"#),
         format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"runCaps":{{"2026-13-01":5.0}}}}}}}}}}"#),
         format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"movedWorkouts":{{"10":"2026-02-30"}}}}}}}}}}"#),
         format!(r#"{{"schemaVersion":1,"state":{{"plans":{{"700":{{{plan},"acceptedDeviations":[{{"workoutId":10,"date":"2026-02-30","label":"rule","reason":"why"}}]}}}}}}}}"#),
@@ -209,15 +214,15 @@ fn a_malformed_persisted_date_is_refused_during_load() {
 fn a_malformed_nested_entry_is_refused() {
     let cases = [
         // A moved event that is a bare workout id with no athlete.
-        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "movedEvents": {"9": 3002}}}}}),
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "movedEvents": {"9": 3002}}}}}),
         // A moved workout whose key is not a workout id.
-        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "movedWorkouts": {"x": "2026-12-09"}}}}}),
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "movedWorkouts": {"x": "2026-12-09"}}}}}),
         // An accepted deviation whose workout id is text.
-        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "acceptedDeviations": [{"workoutId": "3002", "date": "2026-12-09", "label": "rule", "reason": "why", "targets": {}}]}}}}),
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "acceptedDeviations": [{"workoutId": "3002", "date": "2026-12-09", "label": "rule", "reason": "why", "targets": {}}]}}}}),
         // A deleted workout that is not an object.
-        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "deletedWorkouts": {"11": "not a deletion"}}}}}),
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "deletedWorkouts": {"11": "not a deletion"}}}}}),
         // A recent run whose volume is not a number.
-        json!({"schemaVersion": 1, "state": {"plans": {"700": {"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "basis": {"currentVolume": 16000.0, "recentRuns": [{"date": "2026-12-30", "volume": "big"}]}}}}}),
+        json!({"schemaVersion": 1, "state": {"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i1", "athleteId": "i2", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "basis": {"currentVolume": 16000.0, "recentRuns": [{"date": "2026-12-30", "volume": "big"}]}}}}}),
     ];
     for case in cases {
         assert!(
@@ -278,6 +283,17 @@ fn the_semantic_checks_are_kept() {
     assert!(matches!(
         state.validate("i1"),
         Err(StoreError::Corrupt(msg)) if msg == "stored plan identity is invalid"
+    ));
+    let mut state = base_state();
+    state
+        .state
+        .plans
+        .get_mut("700")
+        .expect("700")
+        .record_schema_version = PlanRecord::RECORD_SCHEMA_VERSION + 1;
+    assert!(matches!(
+        state.validate("i1"),
+        Err(StoreError::Corrupt(msg)) if msg == "the plan record uses an unsupported schema"
     ));
 
     // A moved event has an athlete.

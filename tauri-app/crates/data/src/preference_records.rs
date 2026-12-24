@@ -218,8 +218,10 @@ fn default_race_plan_type() -> String {
 /// 106); every reader of the plan leaves out those whose event is known to be gone
 /// ([`PlanRecord::recorded_deletions`]), and a revised or shifted plan's record holds none.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlanRecord {
+    #[serde(rename = "recordSchemaVersion")]
+    pub record_schema_version: u32,
     pub folder_id: i64,
     pub owner_id: String,
     pub athlete_id: String,
@@ -327,9 +329,6 @@ pub struct PlanRecord {
     /// Whether shared details conflict with pending local changes.
     #[serde(default)]
     pub shared_details_notice: bool,
-    /// The first date this browser tracked this plan; earlier local change history is not known.
-    #[serde(default)]
-    pub browser_history_started_on: Option<NaiveDate>,
 }
 
 /// The Kotlin data class's defaults: every optional field null or empty, `origin` [`plan_origin::GENERATED`]
@@ -338,6 +337,7 @@ pub struct PlanRecord {
 impl Default for PlanRecord {
     fn default() -> Self {
         Self {
+            record_schema_version: Self::RECORD_SCHEMA_VERSION,
             folder_id: 0,
             owner_id: String::new(),
             athlete_id: String::new(),
@@ -385,12 +385,14 @@ impl Default for PlanRecord {
             shared_details_pending: IndexSet::new(),
             shared_details_baseline: None,
             shared_details_notice: false,
-            browser_history_started_on: None,
         }
     }
 }
 
 impl PlanRecord {
+    /// The independently versioned local record embedded in [`AppPreferences::plans`].
+    pub const RECORD_SCHEMA_VERSION: u32 = 1;
+
     /// `PlanType.RACE`'s name: the type of a record written before types were stored (AC 187).
     pub const RACE_PLAN_TYPE: &'static str = "RACE";
 
@@ -415,6 +417,120 @@ impl PlanRecord {
             .filter(|(_, deleted)| deleted.state != deletion_state::PENDING)
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    /// Structural and safety invariants owned by the local record schema. Domain-specific
+    /// interpretation remains in `runningcoach-app`.
+    pub fn validate_schema(&self) -> Result<(), String> {
+        if self.record_schema_version != Self::RECORD_SCHEMA_VERSION {
+            return Err("the plan record uses an unsupported schema".to_string());
+        }
+        if self.folder_id <= 0
+            || self.owner_id.trim().is_empty()
+            || self.athlete_id.trim().is_empty()
+            || !matches!(self.method.as_str(), "DANIELS" | "SINGLES")
+            || !matches!(
+                self.origin.as_str(),
+                plan_origin::GENERATED | plan_origin::EXTERNAL
+            )
+            || !matches!(
+                self.plan_type.as_str(),
+                "RACE" | "BASE" | "MAINTENANCE" | "POST_RACE"
+            )
+            || self
+                .distance_unit
+                .as_deref()
+                .is_some_and(|unit| !matches!(unit, "MI" | "KM"))
+        {
+            return Err("the plan record identity or intent is invalid".to_string());
+        }
+        let finite_nonnegative =
+            |value: Option<f64>| value.is_none_or(|value| value.is_finite() && value >= 0.0);
+        if !finite_nonnegative(self.race_distance_meters)
+            || !finite_nonnegative(self.peak_ceiling)
+            || !finite_nonnegative(self.volume_ceiling_meters)
+            || !finite_nonnegative(self.volume_ceiling_seconds)
+            || !finite_nonnegative(self.post_race_volume)
+            || !finite_nonnegative(self.build_peak_week)
+            || self
+                .daniels_max_run_meters
+                .is_some_and(|value| !value.is_finite() || value <= 0.0)
+            || self.goal_time_sec.is_some_and(|value| value <= 0)
+            || self.volume_ceiling_meters.is_some() && !self.volume_ceiling_meters_configured
+            || self.volume_ceiling_seconds.is_some() && !self.volume_ceiling_seconds_configured
+            || self.fitness_anchor.as_ref().is_some_and(|anchor| {
+                anchor.source.trim().is_empty()
+                    || anchor.distance_meters <= 0.0
+                    || !anchor.distance_meters.is_finite()
+                    || anchor.time_seconds <= 0.0
+                    || !anchor.time_seconds.is_finite()
+                    || anchor.vdot <= 0.0
+                    || !anchor.vdot.is_finite()
+                    || anchor.activity_id.as_deref().is_some_and(str::is_empty)
+            })
+        {
+            return Err("the plan record value is invalid".to_string());
+        }
+        if self.stretches.iter().any(|stretch| {
+            stretch.first > stretch.last
+                || !matches!(stretch.availability.as_str(), "LIMITED" | "UNAVAILABLE")
+                || stretch.cap_sec.is_some_and(|cap| cap < 0)
+        }) || self
+            .realigned_layoff
+            .as_ref()
+            .is_some_and(|range| range.first > range.last)
+            || self.goal_before_layoff.as_ref().is_some_and(|goal| {
+                goal.goal_time_sec <= 0
+                    || goal
+                        .layoff_last
+                        .is_some_and(|last| last < goal.layoff_start)
+            })
+            || self.basis.as_ref().is_some_and(|basis| {
+                !basis.current_volume.is_finite()
+                    || basis.current_volume < 0.0
+                    || basis
+                        .recent_longest_run
+                        .is_some_and(|value| !value.is_finite() || value < 0.0)
+                    || basis
+                        .recent_runs
+                        .iter()
+                        .any(|run| !run.volume.is_finite() || run.volume <= 0.0)
+            })
+            || self.levels.as_ref().is_some_and(|levels| {
+                [
+                    Some(levels.before_week_1),
+                    levels.lead_in,
+                    levels.before_lead_in,
+                ]
+                .into_iter()
+                .flatten()
+                .chain(levels.weeks.iter().copied())
+                .any(|value| !value.is_finite() || value < 0.0)
+            })
+            || self.run_caps.as_ref().is_some_and(|caps| {
+                caps.values()
+                    .any(|value| !value.is_finite() || *value < 0.0)
+            })
+            || self
+                .moved_events
+                .values()
+                .any(|moved| moved.athlete_id.trim().is_empty() || moved.workout_id <= 0)
+            || self.accepted_deviations.iter().any(|deviation| {
+                deviation.workout_id <= 0
+                    || deviation.label.trim().is_empty()
+                    || deviation
+                        .week_monday
+                        .is_some_and(|week| week > deviation.date)
+            })
+            || self.deleted_workouts.values().any(|deleted| {
+                deleted.athlete_id.trim().is_empty()
+                    || deleted.event_id <= 0
+                    || !deletion_state::ALL.contains(&deleted.state.as_str())
+            })
+        {
+            return Err("the plan record contains an invalid value".to_string());
+        }
+        Ok(())
     }
 
     /// Whether the folder is verified as an external plan (rule differences INFO); any origin but
@@ -645,7 +761,7 @@ mod tests {
 
     #[test]
     fn configured_bools_are_required_while_anchor_and_guard_keep_their_product_defaults() {
-        let valid = r#"{"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS",
+        let valid = r#"{"recordSchemaVersion":1,"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS",
           "volumeCeilingMetersConfigured":false,"volumeCeilingSecondsConfigured":false}"#;
         let plan: PlanRecord =
             serde_json::from_str(valid).expect("the configured flags are present");
@@ -653,8 +769,8 @@ mod tests {
         assert!(plan.guard_held_weeks.is_empty());
 
         for invalid in [
-            r#"{"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS","volumeCeilingSecondsConfigured":false}"#,
-            r#"{"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS","volumeCeilingMetersConfigured":false}"#,
+            r#"{"recordSchemaVersion":1,"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS","volumeCeilingSecondsConfigured":false}"#,
+            r#"{"recordSchemaVersion":1,"folderId":700,"ownerId":"owner","athleteId":"athlete","method":"DANIELS","volumeCeilingMetersConfigured":false}"#,
         ] {
             assert!(serde_json::from_str::<PlanRecord>(invalid).is_err());
         }
@@ -725,7 +841,7 @@ mod tests {
         let legacy = r#"{"ownerAthleteId": "i900001", "coachedAthleteIds": ["i900002"],
          "athletes": {"i900002": {"volumeCeilingMeters": 80000.0, "hardEffortActivityIds": ["a17"],
                                   "rejectedFingerprints": ["rule-3:abc123"]}},
-         "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+         "plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
                            "requestedStartDate": "2026-01-05", "goalTimeSec": 3151, "origin": "GENERATED"
                            }},
          "athleteNames": {"i900002": "Sam"},
@@ -861,7 +977,7 @@ mod tests {
     fn a_record_and_settings_from_before_intents_load_as_a_race_plan_with_down_weeks_off_ac_187_188(
     ) {
         let raw = r#"{"athletes": {"i900002": {"volumeCeilingMeters": 80000.0}},
-         "plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+         "plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
                            "raceDate": "2026-05-03", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-01-05",
                            "runsPerWeek": 5, "origin": "GENERATED"}}}"#;
         let loaded = load(raw);
@@ -952,7 +1068,7 @@ mod tests {
     /// recovery instead of silently disappearing.
     #[test]
     fn a_moved_event_stored_with_no_athlete_by_a_development_build_is_rejected() {
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+        let raw = r#"{"plans": {"720": {"recordSchemaVersion":1,"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
           "origin": "GENERATED", "movedEvents": {"9002": 3002, "9003": {"workoutId": 3003, "athleteId": "i900002"}}}}}"#;
         assert!(
             serde_json::from_str::<AppPreferences>(raw).is_err(),
@@ -965,10 +1081,10 @@ mod tests {
     fn move_ac_112_a_record_from_before_moves_loads_with_no_moved_workouts_deviations_or_events_and_saves_every_field_again(
     ) {
         let legacy = r#"{"plans": {
-          "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+          "700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
                   "raceDate": "2027-03-28", "raceDistanceMeters": 21097.5, "requestedStartDate": "2026-12-09",
                   "runsPerWeek": 5, "origin": "GENERATED", "taperWeeks": 3, "downWeekIndexes": [3]},
-          "701": {"folderId": 701, "ownerId": "i900001", "athleteId": "i900003", "method": "SINGLES", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "EXTERNAL"}
+          "701": {"recordSchemaVersion":1,"folderId": 701, "ownerId": "i900001", "athleteId": "i900003", "method": "SINGLES", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "EXTERNAL"}
         }}"#;
         let plans = load(legacy).plans;
         for record in plans.values() {
@@ -1030,7 +1146,7 @@ mod tests {
         };
         let saved = save(&prefs);
         assert_eq!(records, load(&saved).plans);
-        let raw = r#"{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false}}}"#;
+        let raw = r#"{"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false}}}"#;
         assert_eq!(
             None,
             load(raw)
@@ -1045,7 +1161,7 @@ mod tests {
     #[test]
     fn a_record_whose_basis_holds_the_retired_established_volume_and_recent_injury_loads_without_them(
     ) {
-        let raw = r#"{"plans": {"700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "basis": {"currentVolume": 16000.0, "establishedVolume": 20000.0, "recentInjury": true, "recentLongestRun": 6000.0}}}}"#;
+        let raw = r#"{"plans": {"700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "basis": {"currentVolume": 16000.0, "establishedVolume": 20000.0, "recentInjury": true, "recentLongestRun": 6000.0}}}}"#;
         let basis = load(raw)
             .plans
             .get("700")
@@ -1154,8 +1270,8 @@ mod tests {
         // A non-numeric key, an event id held as text, a deletion with no athlete and a deletion
         // that is not an object each refuse the record the old reader dropped.
         let raw = r#"{"plans": {
-          "700": {"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false},
-          "720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "GENERATED",
+          "700": {"recordSchemaVersion":1,"folderId": 700, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false},
+          "720": {"recordSchemaVersion":1,"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "GENERATED",
             "deletedWorkouts": {
               "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "EVENT_REMOVED"},
               "x": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "COMPLETE"},
@@ -1178,7 +1294,7 @@ mod tests {
     /// instead of being dropped.
     #[test]
     fn availability_sec_2_a_malformed_deviation_a_deletion_accepts_is_refused() {
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "GENERATED",
+        let raw = r#"{"plans": {"720": {"recordSchemaVersion":1,"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false, "origin": "GENERATED",
           "deletedWorkouts": {
             "3001": {"date": "2026-12-09", "athleteId": "i900002", "eventId": 9001, "state": "PENDING",
               "accepted": [
@@ -1199,7 +1315,7 @@ mod tests {
     /// makes the whole record corrupt instead.
     #[test]
     fn a_malformed_moved_workout_or_accepted_deviation_is_rejected() {
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+        let raw = r#"{"plans": {"720": {"recordSchemaVersion":1,"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
           "origin": "GENERATED", "movedWorkouts": {"3001": "2026-12-09", "x": "2026-12-10", "3003": 4},
           "acceptedDeviations": [
             {"workoutId": 3001, "date": "2026-12-09", "label": "Limited day", "reason": "Kept short"},
@@ -1233,6 +1349,7 @@ mod tests {
             plans: IndexMap::from([(
                 "720".to_string(),
                 PlanRecord {
+                    record_schema_version: PlanRecord::RECORD_SCHEMA_VERSION,
                     folder_id: 720,
                     owner_id: "i900001".into(),
                     athlete_id: "i900002".into(),
@@ -1253,7 +1370,7 @@ mod tests {
                 .accepted_deviations
         );
 
-        let raw = r#"{"plans": {"720": {"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
+        let raw = r#"{"plans": {"720": {"recordSchemaVersion":1,"folderId": 720, "ownerId": "i900001", "athleteId": "i900002", "method": "DANIELS", "volumeCeilingMetersConfigured": false, "volumeCeilingSecondsConfigured": false,
           "origin": "GENERATED", "acceptedDeviations": [
             {"workoutId": 3001, "date": "2026-12-09", "label": "Limited day", "reason": "Kept short", "targets": {"3003": "2026-12-13"}},
             {"workoutId": 3002, "date": "2026-12-09", "label": "Limited day", "reason": "Bad id", "targets": {"x": "2026-12-13"}},
@@ -1369,6 +1486,7 @@ mod tests {
     /// `skip_serializing_if` does not skip.
     fn fully_populated_plan() -> PlanRecord {
         PlanRecord {
+            record_schema_version: PlanRecord::RECORD_SCHEMA_VERSION,
             folder_id: 720,
             owner_id: "i900001".into(),
             athlete_id: "i900002".into(),
@@ -1489,7 +1607,6 @@ mod tests {
                 volume_ceiling_seconds_configured: true,
             }),
             shared_details_notice: true,
-            browser_history_started_on: Some(stored_date("2026-12-01")),
         }
     }
 

@@ -141,3 +141,14 @@ The Calendar Svelte screen still consumes its owned UI projection and fixture st
 map the real read snapshot into the visible grid/agenda/drawer, fix the duration/unit differences,
 remove the Calendar read stub bodies, and add the Calendar read Playwright/screenshot assertions.
 No Calendar write route changed: 05-owned move/delete/span members remain unavailable.
+
+## 2026-12-23 — Slice 03 batch 1b: record-aware read seams
+
+The replacement plan-record/details codecs and `SharedPlanRead` are implemented without changing
+the production UI route. The 1a Plan reader now receives validated applied-plan context when its
+read bridge is installed, and 04 has an injectable `SharedCalendarPlanReads` adapter for method,
+move/delete and prior-plan data.
+
+`CalendarHolder::from_session` intentionally still uses `UnavailableCalendarPlanReads`; this batch
+does not flip Calendar's visible plan wiring. Every Plan write and Realign member remains
+unavailable, and no plan recovery handler, commissioning-enabled write or write command was added.

@@ -49,6 +49,7 @@ pub mod preferences_services;
 pub mod replace_token;
 pub mod selected_athlete_session;
 pub mod session_graph;
+pub mod shared_plan_read;
 pub mod suggestion_text;
 pub mod write_coordinator;
 pub mod write_failure_classification;
