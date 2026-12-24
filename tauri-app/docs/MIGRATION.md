@@ -230,6 +230,35 @@ The F3 batch adds the one-to-one session modules from the Kotlin app:
   typed slots; F3 provides no fake analysis or writer implementation and stops before F4
   adapters/IPC.
 
+### Platform adapters — browser transport, desktop IPC and `Services` (slice 00 F4, 2026-12-23)
+
+- `crates/wasm-core/src/browser_transport.rs` implements the browser `Transport` with one
+  fetch per send, `cors` mode, omitted credentials, redirect refusal, no-referrer, caller-owned
+  authorization only on `/api/v1`, and a single 30-second abort deadline covering response-body
+  consumption. `BrowserPlatform` supplies no User-Agent and never enables automatic replay of an
+  uncertain write. HTTP error statuses remain responses; fetch `TypeError` is `NetworkOrCors`.
+- Tauri now manages one `ApplicationRuntime` composed from the F3 graph/events and F2 credential
+  ports plus F1 `NativeTransport`. F4 exposes only `session_snapshot` and
+  `recover({ pendingId, action, attestation? })`; `recover` loads the stored pending intent and
+  derives its operation/resources before dispatch. The event is `runningcoach:session-state`,
+  with monotonic generation/revision; the frontend subscribes before taking its snapshot.
+- `capabilities/main.json` is referenced explicitly by `tauri.conf.json`, applies only to the
+  `main` window, grants the generated `allow-*` command permissions plus event listen/unlisten,
+  and grants no emit, shell, file, HTTP, credential or path capability. Build tests keep the
+  handler, generated manifest and capability aligned; the ACL test rejects an unprivileged
+  window.
+- The Wasm session exports are `session_snapshot`, `session_subscribe` and `session_recover`.
+  They use the same sanitized DTO/error/revision shape as Tauri. The web adapter loads generated
+  Wasm only through this narrow seam.
+- `services/ownership.ts` checks every `keyof Services` exactly once against the slice ledger.
+  Production desktop/web entry points use `TauriServices`/`WasmServices`; unwired members emit a
+  typed unavailable state and never fall through to fixtures. Scenario fixtures are reachable
+  only from the dedicated `fixtures` Vite builds used by Playwright.
+- CORS work is evidence-only and synthetic/loopback: the request policy is checked in Node and
+  headless Chrome, including simple OAuth form exchange, authenticated `/api/v1` verbs,
+  preflight-relevant headers, HTTP status pass-through and CORS/network ambiguity. No live
+  endpoint was contacted. Production support remains gated as described in the F4 plan.
+
 ### App — Calendar read batch A (slice 04)
 
 - `CalendarMonth.kt` → `calendar_month.rs`: pure `DayEntry`, span/grid/week projections,
@@ -411,9 +440,10 @@ updates. Node Wasm tests remain available without the browser feature.
 | `crates/domain` | 929 unit + 3 integration (`decimal_oracle` — the Java differential oracle over 10,072 doubles; `plan_parity`; `rule_parity`) |
 | `crates/data` | 117 unit by default; 131 with `desktop-store` + `secret-store`; 126 with `native-transport`; 140 with all three features; 9 integration by default; 16 with `native-transport` (7 need it) |
 | `crates/app` | 107 unit + 5 integration (`write_path_parity`, `calendar_read_parity`) |
-| `apps/desktop` | 3 |
-| `crates/wasm-core` | 1 native; 6 Node Wasm; 13 with `browser-tests` in a real browser |
+| `apps/desktop` | 8 |
+| `crates/wasm-core` | 1 native; 19 Node Wasm; 27 with `browser-tests` in a real browser |
 | `crates/test-upstream` | 35 native-only |
+| `packages/ui` / `web-tests` | 37 unit; Playwright 100 passed, 10 skipped |
 | **workspace** | **Recounted at merge; see the latest DECISIONS entry. 1 ignored cross-process helper, exercised by its parent test** |
 
 Review batch 2 mirrored 411 Kotlin JVM tests in `crates/domain/src/kotlin_suites/` (one module per

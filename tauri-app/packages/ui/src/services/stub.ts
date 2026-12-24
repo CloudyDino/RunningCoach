@@ -6,8 +6,8 @@ import { calendarState, dashboardState, fitnessState, folderWorkouts, suggestion
 import { fixtureReadiness } from "./readinessFixtures";
 import type {
   AppEvent, AppState, Athlete, AthleteState, Connection, DeleteReview, GeneratorState, MoveReview, Plan, PlanDraft, PlanReceipt,
-  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoveryKind, ReplaceReview, Scenario, Services, SpanInput,
-  SuggestionFilter, SuggestionReview, Units,
+  PlanPreview, Preferences, RaceResult, RealignProposal, RealignState, RecoverRequest, ReplaceReview, Scenario, Services, SpanInput,
+  SuggestionFilter, SuggestionReview, RecoveryKind, Units,
 } from "./types";
 
 const scenarios: Scenario[] = ["default", "sign-in", "loading", "empty", "error", "pending", "locked", "no-plan"];
@@ -53,9 +53,9 @@ export class StubServices implements Services {
     };
     roster.forEach((athlete, i) => this.worlds.set(athlete.id, this.world(fixtureAthlete(i, scenario === "empty", scenario === "no-plan"))));
     if (scenario === "pending") this.athlete.recovery = [
-      { kind: "Calendar", message: "A calendar change may not have finished." },
-      { kind: "Plan", message: "A plan write may not have finished." },
-      { kind: "Suggestions", message: "A suggestion write may not have finished." },
+      { pendingId: "calendar-pending", kind: "Calendar", message: "A calendar change may not have finished." },
+      { pendingId: "plan-pending", kind: "Plan", message: "A plan write may not have finished." },
+      { pendingId: "suggestions-pending", kind: "Suggestions", message: "A suggestion write may not have finished." },
     ];
   }
 
@@ -509,17 +509,13 @@ export class StubServices implements Services {
   }
 
   // BACKEND: CalendarRecovery, PlanRecovery and SuggestionsRecovery.
-  async recover(kind: RecoveryKind, action: "check" | "release") {
-    if (action === "check") return this.refresh();
-    await this.write(() => { this.athlete.recovery = this.athlete.recovery.filter(r => r.kind !== kind); });
-  }
-
-  // BACKEND: LockState and pending-write recovery.
-  async releaseLock() {
-    await wait(this.latency);
-    if (this.state.lock?.reason === "An earlier request may still be running.") {
-      this.state.lock = null;
-      this.emit();
-    }
+  async recover(request: RecoverRequest) {
+    requireValue(this.athlete.recovery.find(item => item.pendingId === request.pendingId), "Pending write no longer exists.");
+    if (request.action !== "check" && !request.attestation) throw new Error("Confirm the recovery warning before continuing.");
+    if (request.action === "sendAgain") throw new Error("This recovery action is not available yet.");
+    if (request.action === "check") return this.refresh();
+    await this.write(() => {
+      this.athlete.recovery = this.athlete.recovery.filter(item => item.pendingId !== request.pendingId);
+    });
   }
 }

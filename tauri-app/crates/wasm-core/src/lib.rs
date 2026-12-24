@@ -2,6 +2,10 @@
 
 #[cfg(target_arch = "wasm32")]
 pub mod browser_store;
+#[cfg(target_arch = "wasm32")]
+pub mod browser_transport;
+#[cfg(target_arch = "wasm32")]
+pub mod session;
 
 use runningcoach_domain::race_evaluation;
 use serde::{Deserialize, Serialize};

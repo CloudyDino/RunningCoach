@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:fixtures": "vite build --mode fixtures --outDir dist-test",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview",
+    "preview:fixtures": "vite preview --outDir dist-test",
     "tauri": "tauri"
   },
   "dependencies": {

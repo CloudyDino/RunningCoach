@@ -98,3 +98,21 @@ move check and the New plan page. Remaining known differences:
   ported yet. Settings has additional fixture spans, and the inactive AI provider controls are
   not ported.
 - Screens show representative states, not all 117 Kotlin fixture states.
+
+## 2026-12-23 — F4 adapter boundary and unavailable ownership
+
+The production desktop and web entry points no longer construct `StubServices`. Desktop uses the
+narrow Tauri bridge, and web loads the generated Wasm module through `WasmServices`. Both use the
+same subscribe-before-snapshot, monotonic generation/revision merge and scrubbed error adapter.
+
+Every `keyof Services` member belongs to exactly one slice in `services/ownership.ts`. F4 owns
+`subscribe`, `refresh` and `recover`; all other members remain the later slice's explicit
+unavailable state until that owner registers a real contribution. An unavailable call emits
+`UNAVAILABLE` for the UI and rejects; it cannot retry, use a scenario or fall through to fixture
+data. The old `releaseLock` member and no-ID release button are removed; recovery now accepts one
+exact `{ pendingId, action, attestation? }` request.
+
+The synthetic scenarios remain for test evidence only. Playwright builds a dedicated `fixtures`
+entry for both shells, so the test world is not imported by either production Vite entry. The
+pending/locked assertions now verify that only exact-row recovery is offered and that the old
+shell release button no longer exists.

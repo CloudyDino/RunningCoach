@@ -16,5 +16,10 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 runningcoach-domain = { path = "../../../crates/domain" }
-runningcoach-data = { path = "../../../crates/data", features = ["desktop-store", "secret-store"] }
+runningcoach-app = { path = "../../../crates/app" }
+runningcoach-data = { path = "../../../crates/data", features = ["desktop-store", "secret-store", "native-transport"] }
 chrono = { workspace = true }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

@@ -176,7 +176,13 @@ export interface SuggestionsState {
 }
 
 export type RecoveryKind = "Calendar" | "Plan" | "Suggestions";
-export interface Recovery { kind: RecoveryKind; message: string }
+export type RecoveryAction = "check" | "sendAgain" | "release";
+export interface RecoverRequest {
+  pendingId: string;
+  action: RecoveryAction;
+  attestation?: { confirmed: true };
+}
+export interface Recovery { pendingId: string; kind: RecoveryKind; message: string }
 export interface LockState { reason: string }
 export interface AthleteState {
   workouts: Workout[]; spans: Span[]; plans: Plan[]; appliedPlanId: string | null;
@@ -194,7 +200,19 @@ export interface AppState {
   realign: RealignState;
   timeOff: TimeOffState;
 }
-export type AppEvent = { type: "loading" } | { type: "state"; state: AppState };
+export type ServiceErrorCode = "UNAVAILABLE" | "CANCELLED" | "REJECTED" | "SESSION_CLOSED" | "SERVICE_ERROR";
+export interface ServiceFailure {
+  code: ServiceErrorCode;
+  member: keyof Services;
+  message: string;
+}
+export interface Unavailable extends ServiceFailure {
+  code: "UNAVAILABLE";
+}
+export type AppEvent =
+  | { type: "loading" }
+  | { type: "state"; state: AppState }
+  | { type: "failure"; failure: ServiceFailure };
 export interface Services {
   subscribe(listener: (event: AppEvent) => void): () => void;
   refresh(): Promise<void>;
@@ -238,6 +256,5 @@ export interface Services {
   /** A threshold pace typed as m:ss per display unit. */
   setThreshold(pace: string): Promise<void>;
 
-  recover(kind: RecoveryKind, action: "check" | "release"): Promise<void>;
-  releaseLock(): Promise<void>;
+  recover(request: RecoverRequest): Promise<void>;
 }

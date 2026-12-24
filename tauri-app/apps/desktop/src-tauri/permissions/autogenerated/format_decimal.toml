@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-format-decimal"
+description = "Enables the format_decimal command without any pre-configured scope."
+commands.allow = ["format_decimal"]
+
+[[permission]]
+identifier = "deny-format-decimal"
+description = "Denies the format_decimal command without any pre-configured scope."
+commands.deny = ["format_decimal"]

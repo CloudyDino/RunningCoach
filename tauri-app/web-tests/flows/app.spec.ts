@@ -344,10 +344,8 @@ test("loading, first-read error, empty results, pending writes and lock scenario
   const details = page.getByRole("complementary", { name: "Workout details" });
   await easy.click();
   await expect(details.getByRole("button", { name: "Move to…" })).toBeDisabled();
-  await details.getByRole("button", { name: "Close workout details" }).click();
-  await page.getByRole("button", { name: /I've checked intervals.icu/ }).click();
-  await easy.click();
-  await expect(details.getByRole("button", { name: "Move to…" })).toBeEnabled();
+  await expect(page.getByText("An earlier request may still be running.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /I've checked intervals.icu/ })).toHaveCount(0);
 });
 
 test("desktop frontend enables shortcuts and native modal focus", async ({ page }) => {
@@ -366,7 +364,7 @@ test("desktop frontend enables shortcuts and native modal focus", async ({ page 
   await expect(page.getByRole("heading", { name: "January 2027" })).toBeVisible();
 });
 
-test("axe checks sign-in and all five screens in the production bundle", async ({ page }) => {
+test("axe checks sign-in and all five screens in the fixture bundle", async ({ page }) => {
   const audit = async (screen: string) => {
     const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     expect(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.failureSummary) })), screen).toEqual([]);

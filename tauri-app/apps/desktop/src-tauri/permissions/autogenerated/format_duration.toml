@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-format-duration"
+description = "Enables the format_duration command without any pre-configured scope."
+commands.allow = ["format_duration"]
+
+[[permission]]
+identifier = "deny-format-duration"
+description = "Denies the format_duration command without any pre-configured scope."
+commands.deny = ["format_duration"]

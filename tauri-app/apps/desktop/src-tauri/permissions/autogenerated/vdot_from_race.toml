@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vdot-from-race"
+description = "Enables the vdot_from_race command without any pre-configured scope."
+commands.allow = ["vdot_from_race"]
+
+[[permission]]
+identifier = "deny-vdot-from-race"
+description = "Denies the vdot_from_race command without any pre-configured scope."
+commands.deny = ["vdot_from_race"]

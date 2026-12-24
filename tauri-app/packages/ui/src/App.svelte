@@ -12,7 +12,7 @@
   import { provideToday } from "./clock";
   import { providePageHeader, updatedText } from "./header.svelte";
   import type { PlatformChrome } from "./platform";
-  import type { AppState, Services, Tab } from "./services/types";
+  import type { AppState, ServiceFailure, Services, Tab } from "./services/types";
 
   let { chrome, services }: { chrome: PlatformChrome; services: Services } = $props();
   const tabs: Tab[] = ["Dashboard", "Calendar", "Plan", "Suggestions", "Settings"];
@@ -21,6 +21,7 @@
   let loading = $state(true);
   let ready = $state(false);
   let error = $state("");
+  let serviceFailure = $state<ServiceFailure>();
   let panelError = $state("");
   let overlay = $state<"athletes" | "add" | "shortcuts">();
   const athlete = $derived(session?.athletes.find(a => a.id === session?.athleteId));
@@ -38,7 +39,8 @@
   onMount(() => {
     const dispose = services.subscribe(event => {
       if (event.type === "loading") loading = true;
-      else { session = event.state; loading = false; }
+      else if (event.type === "failure") { serviceFailure = event.failure; loading = false; }
+      else { session = event.state; serviceFailure = undefined; loading = false; ready = true; }
     });
     void refresh();
     const tick = setInterval(() => now = Date.now(), 60_000);
@@ -47,6 +49,7 @@
 
   async function refresh() {
     error = "";
+    serviceFailure = undefined;
     try { await services.refresh(); ready = true; now = Date.now(); }
     catch (e) { error = (e as Error).message; }
     finally { loading = false; }
@@ -55,11 +58,6 @@
     panelError = "";
     try { if (id !== session?.athleteId) await services.selectAthlete(id); overlay = undefined; }
     catch (e) { panelError = (e as Error).message; }
-  }
-  async function releaseLock() {
-    error = "";
-    try { await services.releaseLock(); }
-    catch (e) { error = (e as Error).message; }
   }
   function navigate(next: Tab) {
     tab = next;
@@ -83,7 +81,12 @@
 
 <div class="app" data-theme={session?.preferences.theme ?? "Match system"}>
   <a class="skip" href="#main">Skip to content</a>
-  {#if !session}<main class="notice" id="main" role="status">RunningCoach · Loading…</main>
+  {#if !session}
+    <main class="notice" id="main" role={serviceFailure || error ? "alert" : "status"}>
+      {#if serviceFailure}{serviceFailure.message}
+      {:else if error}{error}
+      {:else}RunningCoach · Loading…{/if}
+    </main>
   {:else if !session.connection}
     <Connect {chrome} {services} />
     {#if chrome.note || chrome.links.length}
@@ -138,11 +141,9 @@
           {#if session.lock}
             <div class="notice row" role="status">
               <span>{session.lock.reason}</span>
-              {#if session.lock.reason === "An earlier request may still be running."}
-                <button onclick={releaseLock}>I've checked intervals.icu — release</button>
-              {/if}
             </div>
           {/if}
+          {#if serviceFailure}<div class="notice" role="alert">{serviceFailure.message}</div>{/if}
           {#if loading}<p class="notice muted" role="status">Loading…</p>{/if}
           {#if error}<div class="notice row"><p class="error" role="alert">{error}</p><button onclick={refresh}>Try again</button></div>{/if}
           {#if ready}

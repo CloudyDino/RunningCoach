@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Commands and session-state notifications available only to the local main window.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-vdot-from-race",
+    "allow-pace-zones",
+    "allow-format-decimal",
+    "allow-distance-figure",
+    "allow-race-distance-band",
+    "allow-plan-weeks",
+    "allow-format-pace",
+    "allow-format-duration",
+    "allow-session-snapshot",
+    "allow-recover",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

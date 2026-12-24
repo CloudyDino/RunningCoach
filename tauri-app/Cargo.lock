@@ -3171,12 +3171,14 @@ name = "runningcoach-desktop"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "runningcoach-app",
  "runningcoach-data",
  "runningcoach-domain",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]
@@ -3217,6 +3219,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
+ "web-sys",
 ]
 
 [[package]]

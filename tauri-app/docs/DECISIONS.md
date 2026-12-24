@@ -2210,3 +2210,48 @@ batches. Decisions:
   uncertain full-folder writes. The support crate has 35 tests (9 before F5b); its integration
   binary passed 200 parallel and 50 `--test-threads=1` runs with zero failures.
 
+## 2026-12-23 — Slice 00 F4: browser transport and narrow platform adapters
+
+- **The browser transport is a Rust `IntervalsClient` transport, not a second client.**
+  `BrowserTransport` uses `web-sys` fetch once with CORS mode, omitted credentials, redirect
+  refusal and no-referrer. Its `AbortController` starts before request construction and remains
+  active through `Response::text`; one 30-second total timer therefore bounds both response arrival
+  and body consumption. A status is always returned to `IntervalsClient`, while fetch
+  `TypeError` is named `NetworkOrCors` because the browser does not reveal which cause occurred.
+- **Authorization placement is fail-closed at the browser boundary.** Caller-supplied
+  Authorization is accepted only on `/api/v1`; OAuth exchange remains a simple form POST to
+  `/api/oauth/token` with no Authorization header, and revoke is the authenticated v1 DELETE.
+  Forbidden browser-controlled headers are refused before fetch. `BrowserPlatform` exposes no
+  User-Agent and disables uncertain-write replay.
+- **CORS evidence is intentionally offline.** Node and headless-Chrome Wasm tests pin the fetch
+  request policy, simple form shape, exposed HTTP status behavior and CORS/network ambiguity with
+  synthetic loopback URLs. They do not make a live provider request. The earlier provider probe in
+  the F4 plan remains descriptive evidence rather than proof of successful browser OAuth or
+  authenticated writes.
+- **The Tauri runtime is managed Rust state.** It composes F1 `NativeTransport`, F2
+  `DesktopCredentialPorts` and one F3 `SessionGraph`/`AppEvents` graph when persisted identity is
+  available. A failed transport/store/secret read is sanitized to an unavailable snapshot; no
+  client URL, path, credential or identity is accepted over IPC.
+- **The only F4 IPC intents are `session_snapshot` and `recover`.** The state event is scoped to
+  `main` as `runningcoach:session-state`. The adapter installs event listening before taking the
+  snapshot and accepts only increasing `(generation, revision)` pairs. The recovery route accepts
+  no operation/resources; it resolves the exact pending ID through the journal, derives those
+  fields from the stored intent, and dispatches to a registered operation handler. Missing
+  registration is `UNSUPPORTED`; send-again/release require the typed attestation.
+- **ACL is generated from the registered command list.** `tauri_build::AppManifest::commands`
+  produces the `allow-*` permissions consumed by `capabilities/main.json`. The main capability has
+  no remote window and grants only listen/unlisten for events, never emit. Tests pin command,
+  manifest and capability alignment and prove an unprivileged window cannot invoke the snapshot.
+- **The Wasm exports match the adapter contract exactly.** `session_snapshot`,
+  `session_subscribe` and `session_recover` expose the same versioned DTOs and safe errors. The
+  process-local handle owns synchronous disposal and the callback-based module export returns a
+  synchronous disposer for TypeScript, so no event subscription outlives the shell.
+- **F4 replaces production stubs at the composition edge, not with another fixture.** Checked
+  `Record<keyof Services, SliceId>` ownership makes missing or double ownership a type error.
+  `subscribe`/`refresh`/`recover` are wired; every other member rejects with typed `UNAVAILABLE`.
+  `releaseLock` is deleted. Stub-backed scenarios are in separate fixture Vite entries and are
+  not imported by production.
+- **Verification counts:** desktop 3 → 8, `wasm-core` Node 6 → 19 and browser 13 → 27, web unit
+  33 → 37, Playwright 100 passed/10 skipped. The 25 ms abort/body-consumption test passed 100
+  consecutive runs. CORS, ACL and production builds add no live network evidence.
+

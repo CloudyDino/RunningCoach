@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pace-zones"
+description = "Enables the pace_zones command without any pre-configured scope."
+commands.allow = ["pace_zones"]
+
+[[permission]]
+identifier = "deny-pace-zones"
+description = "Denies the pace_zones command without any pre-configured scope."
+commands.deny = ["pace_zones"]
