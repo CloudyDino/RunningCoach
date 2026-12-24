@@ -2466,6 +2466,24 @@ batches. Decisions:
   Playwright file adds 6 selected Chromium cases; the full suite is 106 passed / 28 skipped
   because the real-Wasm file intentionally selects Chromium.
 
+## 2026-12-24 — Slice 01 A1: isolated loopback browser evidence
+
+- **The browser-test Wasm is not a production public artifact.** The `browser-tests` build writes
+  only to `public-wasm-test/wasm`, and the wasm-test Vite mode is the only mode that selects that
+  public directory. The production web build scans every emitted file and fails on the test
+  initializer, test URL environment marker or a loopback URL, so a previous test build cannot be
+  shipped by a later production build.
+- **One global build/preview serves every worker, while every A1 test owns the upstream state.**
+  Playwright global setup starts the one SyntheticIntervals runner, compiles/builds the isolated
+  Wasm preview once, and tears both down once. A cross-process test lock serializes each A1 test's
+  use of the shared control endpoint, and `/reset` restores the synthetic state, scripts and
+  counters before that test. Control requests retry the loopback server's harmless closed-probe
+  race.
+- **CI has the same prerequisites as the local evidence.** The frontend-tests job installs the
+  pinned Rust toolchain, uses the repository rust-cache boundary and installs wasm-pack 0.15.2
+  before running Playwright. The default four-worker A1 selector passed 60/60 with
+  `--repeat-each=10`, and the full matrix passed twice at 122/28.
+
 ## 2026-12-23 — Slice 05 A: shared availability write foundation
 
 - **There is one server-owned editor boundary.** `openSpanEditor` issues opaque create/report

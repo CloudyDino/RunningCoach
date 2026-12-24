@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: "/RunningCoach/",
     plugins: [svelte(), ...(testHtml ? [testHtml] : [])],
+    publicDir: mode === "wasm-test" ? "public-wasm-test" : "public",
     // Inlined assets become data: URLs, which the CSP's font-src 'self' and img-src 'self' refuse.
     build: { assetsInlineLimit: 0 },
   };

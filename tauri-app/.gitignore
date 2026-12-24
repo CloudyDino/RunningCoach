@@ -2,9 +2,11 @@ target/
 node_modules/
 dist/
 dist-test/
+dist-wasm-test/
 playwright-report/
 test-results/
 apps/web/src/wasm/
+apps/web/public-wasm-test/
 *.wasm
 apps/desktop/src-tauri/gen/
 *.log

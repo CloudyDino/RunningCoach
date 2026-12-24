@@ -120,6 +120,10 @@ fn serve_control(mut stream: TcpStream, fake: &runningcoach_test_upstream::FakeI
             fake.clear_scripts();
             (204, json!({}))
         }
+        ("POST", "/reset") => {
+            fake.reset_for_test();
+            (204, json!({}))
+        }
         _ => (
             404,
             json!({"error": "not found", "method": method, "path": path}),

@@ -6,9 +6,10 @@
   "scripts": {
     "wasm:dev": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/public/wasm --dev",
     "wasm:build": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/public/wasm --release",
-    "wasm:test": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/public/wasm --dev --features browser-tests",
+    "wasm:test": "wasm-pack build ../../crates/wasm-core --target web --out-dir ../../apps/web/public-wasm-test/wasm --dev --features browser-tests",
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && npm run check:production-wasm-isolation",
+    "check:production-wasm-isolation": "node scripts/check-production-wasm.mjs",
     "build:fixtures": "vite build --mode fixtures --outDir dist-test",
     "build:wasm-test": "vite build --mode wasm-test --outDir dist-wasm-test",
     "check": "svelte-check --tsconfig ./tsconfig.json",

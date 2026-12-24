@@ -460,6 +460,12 @@ impl FakeIntervalsUpstream {
             .collect()
     }
 
+    pub fn reset_for_test(&self) {
+        let mut inner = self.lock();
+        let options = inner.options.clone();
+        *inner = Inner::new(SyntheticIntervals::state(), options);
+    }
+
     pub fn writes(&self) -> Vec<UpstreamRequest> {
         self.exchanges()
             .into_iter()

@@ -8,6 +8,7 @@ export const DESKTOP_URL = `http://127.0.0.1:${desktopPort}/`;
 
 export default defineConfig({
   testDir: "./flows",
+  globalSetup: "../web-tests/global-setup.ts",
   reporter: "line",
   workers: 4,
   use: {
