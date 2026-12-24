@@ -10,7 +10,9 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview",
     "preview:fixtures": "vite preview --outDir dist-test",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "bundle:macos": "tauri build --no-sign --bundles app,dmg",
+    "icons:desktop": "tauri icon ../../../icons/icon.svg"
   },
   "dependencies": {
     "@runningcoach/ui": "0.1.0",
